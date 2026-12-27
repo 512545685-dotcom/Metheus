@@ -242,7 +242,7 @@ internal fun MainActivity.chatDialog() {
             var input = text
             if (useWeb && input.isNotEmpty()) {
                 runOnUiThread { if (conv === myConv) statusLine.text = "正在联网搜索…" }
-                ChatEngine.webSearch(input, Logs::add)?.let { res ->
+                ChatEngine.webSearch(input, ChatStore.searchSource(act), ChatStore.searchKey(act), ChatStore.searchUrl(act), Logs::add)?.let { res ->
                     input = input + "\n\n[以下是刚联网搜索到的资料，供参考、可能过时；引用时请注明来源链接]\n" + res
                 } ?: runOnUiThread {
                     if (conv === myConv) Toast.makeText(act, "联网搜索失败，按无搜索继续", Toast.LENGTH_SHORT).show()
@@ -854,6 +854,18 @@ internal fun MainActivity.chatConfigDialog(after: () -> Unit) {
         },
         "API 组合方案（${ChatStore.profiles(this).size} 套，地址+Key+模型一键切换）" to {
             chatProfilesDialog { refresh() }
+        },
+        "联网搜索（当前 ${when (ChatStore.searchSource(this)) { 1 -> "DeepSeek 联网"; 2 -> "关闭"; else -> "必应（国内直连）" }}）" to {
+            val v0 = ChatStore.searchSource(this)
+            val names = listOf("必应（国内直连，无 Key）", "DeepSeek 官方联网（需 Key）", "关闭")
+            AlertDialog.Builder(this).setTitle("联网搜索源").setSingleChoiceItems(names.toTypedArray(), v0) { d, i ->
+                ChatStore.setSearchSource(this, i); d.dismiss()
+                if (i == 1) chatTextForm("DeepSeek API Key（联网搜索用）", ChatStore.searchKey(this)) { k ->
+                    p.edit().putString("chat_search_key", k.trim()).apply()
+                    chatTextForm("联网端点（Anthropic 兼容，不含 /messages）", ChatStore.searchUrl(this)) { u ->
+                        p.edit().putString("chat_search_url", u.trim().trimEnd('/')).apply(); refresh() }
+                } else refresh()
+            }.setNegativeButton(tr(R.string.cancel), null).show()
         },
         "流式输出（当前 ${if (ChatStore.stream(this)) "开" else "关"}）" to {
             val v = ChatStore.stream(this)

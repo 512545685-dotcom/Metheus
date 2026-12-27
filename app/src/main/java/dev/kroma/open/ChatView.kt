@@ -229,6 +229,8 @@ internal fun MainActivity.chatDialog() {
 
     /** 发出一次对话请求并追加回复（发送按钮与「重新生成」共用） */
     fun fire(myConv: ChatStore.Conv, text: String, imgs: List<String>, history: List<ChatEngine.Round>) {
+        if (imgs.isNotEmpty() && ChatStore.cloudModel(act).contains("deepseek", true) && ChatStore.vision(act))
+            Toast.makeText(act, "注意：DeepSeek 官方模型不支持图片输入，图片会被忽略；换 GLM-4V / qwen-vl 等视觉模型", Toast.LENGTH_LONG).show()
         sending = true
         sendSeg.isEnabled = false; sendSeg.isClickable = false; sendSeg.setTextColor(MUTED); sendSeg.alpha = 0.5f
         rebuild()
@@ -547,7 +549,12 @@ internal fun MainActivity.chatDialog() {
 
     // ── 图片来源 ──
     fun addImageFile(path: String) {
-        val bmp = BitmapFactory.decodeFile(path) ?: return
+        val bmp = BitmapFactory.decodeFile(path) ?: runCatching {
+            val src = android.graphics.ImageDecoder.createSource(File(path))
+            android.graphics.ImageDecoder.decodeBitmap(src) { d, info, _ ->
+                val s = maxOf(1, maxOf(info.size.width, info.size.height) / 2048)
+                if (s > 1) d.setTargetSampleSize(s) }
+        }.getOrNull() ?: run { Toast.makeText(this, "这张图片无法读取（可能已损坏）", Toast.LENGTH_LONG).show(); return }
         pendingImages.add(ChatStore.addImage(this, conv.id, bmp)); refreshAttach()
     }
     pickChatImage = {
@@ -561,8 +568,15 @@ internal fun MainActivity.chatDialog() {
                     // 相册选图：回调挂在 MainActivity 上，由 onActivityResult 触发
                     onChatImagePicked = { uri -> runCatching {
                         val bmp = BitmapFactory.decodeStream(contentResolver.openInputStream(uri))
+                            ?: run { // HEIF/超大图等 BitmapFactory 拒收的：ImageDecoder 采样重试
+                                val src = android.graphics.ImageDecoder.createSource(contentResolver, uri)
+                                android.graphics.ImageDecoder.decodeBitmap(src) { d, info, _ ->
+                                    val s = maxOf(1, maxOf(info.size.width, info.size.height) / 2048)
+                                    if (s > 1) d.setTargetSampleSize(s) }
+                            }
                         if (bmp != null) { pendingImages.add(ChatStore.addImage(this, conv.id, bmp)); refreshAttach() }
-                    } }
+                        else Toast.makeText(this, "这张图片无法读取（格式或尺寸不受支持）", Toast.LENGTH_LONG).show()
+                    }.onFailure { Toast.makeText(this, "读取图片失败：${it.message}", Toast.LENGTH_LONG).show() } }
                     startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), MainActivity.PICK_CHAT_IMG)
                 }
             }

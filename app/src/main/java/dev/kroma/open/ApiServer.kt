@@ -3,25 +3,19 @@ package dev.kroma.open
 import android.content.Context
 import android.content.Intent
 import android.util.Base64
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.InputStream
-import java.io.OutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.URLDecoder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-/**
- * 本地 HTTP 接口：酒馆/脚本通过 http://127.0.0.1:<port> 出图（默认 8081，可在设置里改）。
- *
- * 生成复用 MainActivity.generate()：请求到达时 App 进程必须活着（ApiService 常驻 + 前台服务保活），
- * 且 MainActivity 实例存在（App 至少打开过一次）。参数继承规则：请求没给的字段用 App 当前设置；
- * 只给 prompt 就是「极简」。
- */
 object ApiServer {
     const val DEFAULT_PORT = 8081
     private var server: ServerSocket? = null
@@ -29,16 +23,14 @@ object ApiServer {
 
     @Volatile var port = DEFAULT_PORT
     @Volatile var running = false
-    @Volatile private var doneAt = 0L      // 图片写盘完成的时刻：generation_time_ms 计到这里（不含收尾/传输）
-    @Volatile private var genInfo: String? = null   // 本张的阶段耗时（GenStats：text/refiner/dit/vae），complete 事件带给脚本
+    @Volatile private var doneAt = 0L
+    @Volatile private var genInfo: String? = null
 
-    /** 当前接口任务（null = 空闲）。只允许一个，和界面生成共用同一把锁（activity.running） */
     @Volatile private var active: MainActivity.Job? = null
     @Volatile private var lastFile: File? = null
     @Volatile private var lastError: String? = null
     private var latch: CountDownLatch? = null
 
-    /** 局域网开放：监听 0.0.0.0（同一 Wi-Fi 下别的设备也能连）；默认只监听 127.0.0.1 */
     @Volatile var lan = false
         private set
 
@@ -58,7 +50,6 @@ object ApiServer {
         runner = Thread {
             while (running) {
                 val s = try { server!!.accept() } catch (e: Exception) {
-                    // 循环退出以前是静默的：事后无法分辨“没收到请求”和“服务器死了”（hex.40）
                     if (running) Logs.add("api: accept loop ended (${e.message}) — API 已停止接收，重启 App 恢复")
                     break
                 }
@@ -74,15 +65,10 @@ object ApiServer {
         server = null
     }
 
-    /** keep() 存下文件后调用：接口任务拿它作为结果 */
     fun noteFile(f: File) { if (active != null) { lastFile = f; doneAt = System.currentTimeMillis() } }
-    /** deliver 打包元数据时把 GenStats 的阶段耗时带给接口（complete 事件） */
     fun noteGen(gen: String?) { genInfo = gen }
-
-    /** 当前是否由 8081 触发的生成（历史里标成 api） */
     fun isApi(): Boolean = active != null
 
-    /** 由 generate() 的 finally 调用 */
     fun finish(ok: Boolean, err: String?) {
         if (active == null) return
         Logs.add("api: job finished (${if (ok) "ok" else "failed: ${err ?: "no picture"}"})")
@@ -91,8 +77,6 @@ object ApiServer {
         active = null
         latch?.countDown()
     }
-
-    // ───────────────────────── HTTP ─────────────────────────
 
     private fun handle(ctx: Context, sock: Socket) {
         sock.use { s ->
@@ -103,7 +87,9 @@ object ApiServer {
             val parts = requestLine.split(' ')
             if (parts.size < 2) return
             val method = parts[0]
-            val path = parts[1].substringBefore('?')
+            val rawTarget = parts[1]
+            val path = rawTarget.substringBefore('?')
+            val query = if ('?' in rawTarget) parseQuery(rawTarget.substringAfter('?')) else emptyMap()
             var contentLength = 0
             while (true) {
                 val h = readLine(input) ?: break
@@ -114,6 +100,8 @@ object ApiServer {
             when {
                 method == "GET" && (path == "/" || path == "/health" || path == "/status") -> sendJson(out, statusJson())
                 method == "GET" && path == "/props" -> sendJson(out, propsJson())
+                method == "GET" && path == "/models" -> sendJson(out, modelsJson(ctx))
+                method == "GET" && path == "/loras" -> sendJson(out, lorasJson(ctx, query["model"]))
                 method == "OPTIONS" -> {
                     out.write("HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: *\r\nAccess-Control-Allow-Methods: GET,POST,OPTIONS\r\nContent-Length: 0\r\n\r\n".toByteArray())
                     out.flush()
@@ -133,7 +121,7 @@ object ApiServer {
                     generate(ctx, out, body)
                 }
                 else -> {
-                    out.write("HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: 22\r\n\r\n{\"error\":\"not found\"}".toByteArray())
+                    out.write("HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 22\r\n\r\n{\"error\":\"not found\"}".toByteArray())
                     out.flush()
                 }
             }
@@ -143,22 +131,60 @@ object ApiServer {
     private fun statusJson(): String {
         val act = MainActivity.instance
         return "{\"status\":\"ok\",\"app\":\"Metheus-Qing\",\"version\":\"${BuildConfig.VERSION_NAME}\",\"port\":$port,\"lan\":$lan" +
-            ",\"activity\":${act != null},\"busy\":${act?.running == true},\"generating\":${active != null}}" 
+            ",\"activity\":${act != null},\"busy\":${act?.running == true},\"generating\":${active != null}}"
     }
 
     private fun propsJson(): String {
         val act = MainActivity.instance ?: return "{\"error\":\"Metheus-Qing is not running\"}"
         val model = act.prefs.getString("model", "") ?: ""
         val st = act.stepsUi.takeIf { it > 0 } ?: act.prefs.getInt("steps", 8)
-        return "{\"model\":\"$model\",\"steps\":$st,\"width\":${act.sizeW},\"height\":${act.sizeH}}" 
+        return "{\"model\":\"$model\",\"steps\":$st,\"width\":${act.sizeW},\"height\":${act.sizeH}}"
+    }
+
+    private fun modelsJson(ctx: Context): String {
+        val act = MainActivity.instance
+        val current = act?.prefs?.getString("model", "") ?: ctx.getSharedPreferences("kroma", Context.MODE_PRIVATE).getString("model", "") ?: ""
+        val filesRoot = ctx.getExternalFilesDir(null)
+        val installed = JSONArray()
+        val customModels = JSONArray()
+        filesRoot?.listFiles()?.filter { it.isDirectory }?.map { it.name }?.sorted()?.forEach { name ->
+            if (name != "lora") installed.put(name)
+        }
+        val customDir = filesRoot?.let { File(it, "custom_models") }
+        if (customDir?.isDirectory == true) {
+            customDir.listFiles()?.filter { it.isDirectory || it.extension.equals("gguf", true) || it.extension.equals("safetensors", true) }
+                ?.map { it.nameWithoutExtension }?.distinct()?.sorted()?.forEach { customModels.put(it) }
+        }
+        return JSONObject().apply {
+            put("current", current)
+            put("models", installed)
+            put("custom_models", customModels)
+        }.toString()
+    }
+
+    private fun lorasJson(ctx: Context, requestedModel: String?): String {
+        val act = MainActivity.instance
+        val model = requestedModel?.trim()?.takeIf { it.isNotEmpty() }
+            ?: act?.prefs?.getString("model", "")
+            ?: ctx.getSharedPreferences("kroma", Context.MODE_PRIVATE).getString("model", "")
+            ?: ""
+        val loraDir = ctx.getExternalFilesDir(null)?.let { File(it, "lora/$model") }
+        val arr = JSONArray()
+        if (loraDir?.isDirectory == true) {
+            loraDir.listFiles()?.sortedBy { it.name.lowercase() }?.forEach { f ->
+                val name = if (f.isDirectory) f.name else f.nameWithoutExtension
+                if (name.isNotBlank()) arr.put(JSONObject().put("name", name).put("is_dir", f.isDirectory))
+            }
+        }
+        return JSONObject().apply {
+            put("model", model)
+            put("loras", arr)
+        }.toString()
     }
 
     private fun generate(ctx: Context, out: BufferedOutputStream, body: ByteArray) {
         var act = MainActivity.instance
         if (act == null) {
-            // 系统会回收后台的 Activity（进程和前台服务都还在）——以前这里直接拒绝且不留日志，
-            // 脚本侧表现就是“画完一张就不画了”。hex.40 起：先把 Activity 拉回来再出图
-            // （有悬浮窗权限时后台启动不受 Android 10+ 限制；没权限则明确报错）。
             Logs.add("api: no UI instance — relaunching the activity (system recycled it)")
             runCatching { ctx.startActivity(Intent(ctx, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
                 .onFailure { Logs.add("api: relaunch failed: ${it.message}") }
@@ -173,7 +199,8 @@ object ApiServer {
             Logs.add("api: UI instance back in ${System.currentTimeMillis() - t0} ms")
         }
         if (act.running || active != null) { Logs.add("api: rejected busy (running=${act.running}, api=${active != null})"); sseError(out, "busy: another generation is running"); return }
-        val job = try { buildJob(act, JSONObject(String(body, Charsets.UTF_8))) }
+        val reqJson = JSONObject(String(body, Charsets.UTF_8))
+        val job = try { buildJob(act, reqJson) }
         catch (e: Exception) { Logs.add("api: bad request: ${e.message}"); sseError(out, "bad request: ${e.message}"); return }
         if (job.prompt.isBlank()) { Logs.add("api: rejected empty prompt"); sseError(out, "empty prompt"); return }
 
@@ -184,7 +211,7 @@ object ApiServer {
         sse(out, """{"type":"progress","step":0,"total_steps":${job.steps},"percent":0}""")
         out.flush()
         act.runOnUiThread { act.generate(listOf(job)) }
-        Logs.add("api: job started (model=${job.model}, ${job.w}×${job.h}, ${job.steps} steps)")
+        Logs.add("api: job started (model=${job.model}, ${job.w}×${job.h}, ${job.steps} steps, loras=${job.loras.size})")
 
         val deadline = System.currentTimeMillis() + 30 * 60 * 1000L
         while (System.currentTimeMillis() < deadline) {
@@ -194,7 +221,7 @@ object ApiServer {
             val pct = if (total > 0) (step * 100 / total).coerceIn(0, 99) else 0
             runCatching { sse(out, """{"type":"progress","step":$step,"total_steps":$total,"percent":$pct}"""); out.flush() }
         }
-        if (latch?.count == 1L) {   // 超时
+        if (latch?.count == 1L) {
             Logs.add("api: generation timed out")
             runCatching { sse(out, """{"type":"error","message":"timeout after 30 minutes"}"""); out.flush() }
             active = null
@@ -207,7 +234,6 @@ object ApiServer {
             if (bmp != null) {
                 val bw = bmp.width; val bh = bmp.height
                 val imgFmt = if (jpeg) ",\"img\":\"jpeg\"" else ""
-                // jpeg：App 直接编码（体积约为 RGB 的 1/10，脚本免逐像素转换）；默认仍是裸 RGB base64（兼容旧脚本）
                 val b64 = if (jpeg) {
                     val bo = java.io.ByteArrayOutputStream()
                     bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, bo)
@@ -222,9 +248,7 @@ object ApiServer {
                     bmp.recycle()
                     Base64.encodeToString(rgb, Base64.NO_WRAP)
                 }
-                // 计时到图片写盘完成（noteFile）为止：不含收尾清理、轮询间隔与本次编码传输
                 val tGen = if (doneAt > 0) doneAt - t0 else System.currentTimeMillis() - t0
-                // 阶段耗时（与 App 图片信息面板同口径）：纯模型阶段，供脚本展示
                 val stages = genInfo?.let { g -> runCatching { JSONObject(g) }.getOrNull() }?.let { g ->
                     buildString {
                         g.optDouble("seconds", -1.0).takeIf { it >= 0 }?.let { append(",\"app_seconds\":$it") }
@@ -243,15 +267,13 @@ object ApiServer {
         runCatching { out.flush() }
     }
 
-    /** 请求里的字段优先；没给 / 0 就用 App 当前设置（只给 prompt 就是极简） */
     private fun buildJob(act: MainActivity, req: JSONObject): MainActivity.Job {
+        val customModel = req.optString("custom_model", "").trim()
         val model = req.optString("model", "").ifEmpty { act.prefs.getString("model", "") ?: "krea" }
-        // 极简模式读界面滑块的实时值（滞后会导致端口一直用上一次点生成时的旧配置）
         val steps = req.optInt("steps", 0).takeIf { it > 0 } ?: act.stepsUi.takeIf { it > 0 } ?: act.prefs.getInt("steps", 8)
         val w0 = req.optInt("width", 0)
         val h0 = req.optInt("height", 0)
         val size = req.optInt("size", 0)
-        // 提示词比例识别开着、提示词（原文）里有白名单比例时：它 > 接口的 aspect_ratio > 原有比例设置
         val rawPrompt = req.optString("prompt", "")
         val promptSize = act.apiPromptRatio(model, rawPrompt, req)
         val (dw, dh) = when {
@@ -268,26 +290,33 @@ object ApiServer {
         val w = if (w0 > 0) w0 else dw
         val h = if (h0 > 0) h0 else dh
         val seed = if (req.has("seed") && !req.isNull("seed")) req.optLong("seed") else null
-        // LoRA：请求给 loras 就用请求的（["名"] 或 [{"name":..,"pct":..}]）；没给就继承 App 当前加载的（与界面点生成一致）
-        val reqLoras = req.optJSONArray("loras")
-        val loras: List<Pair<String, Int>> = if (reqLoras != null) (0 until reqLoras.length()).mapNotNull { i ->
-            when (val o = reqLoras.opt(i)) {
-                is String -> o to 100
-                is org.json.JSONObject -> o.optString("name", "").takeIf { it.isNotEmpty() }?.let { it to o.optInt("pct", 100) }
-                else -> null
+
+        // 显式传 loras: [] 时返回空列表，绝不回退到 act.loraList(model)
+        val loras: List<Pair<String, Int>> = if (req.has("loras") && !req.isNull("loras")) {
+            val reqLoras = req.optJSONArray("loras")
+            if (reqLoras == null) emptyList()
+            else (0 until reqLoras.length()).mapNotNull { i ->
+                when (val o = reqLoras.opt(i)) {
+                    is String -> o.takeIf { it.isNotBlank() }?.let { it to 100 }
+                    is JSONObject -> o.optString("name", "").takeIf { it.isNotEmpty() }?.let { it to o.optInt("pct", 100) }
+                    else -> null
+                }
             }
-        } else act.loraList(model)
-        // 采样器/调度器（可选）：只对这一张生效（不改 App 里的设置）；turbo8/turbo4 仅 MOSS 有效（其余模型会被校验拒绝）
+        } else {
+            act.loraList(model)
+        }
+
         val reqSampler = req.optString("sampler", "").trim().takeIf { it.isNotEmpty() }
         val reqSched = req.optString("scheduler", "").trim().takeIf { it.isNotEmpty() }
-        // 关键词自动展开与界面共用同一套函数（对当前模型系列的全部模板生效）；不设长度上限
-        val raw = rawPrompt
+        val raw = if (customModel.isNotEmpty()) rawPrompt else rawPrompt
+        if (customModel.isNotEmpty()) {
+            Logs.add("api: custom_model=$customModel requested (base model=$model)")
+        }
         val expanded = act.expandPromptFor(model, raw)
         return MainActivity.Job(expanded, steps, seed, w, h, model, loras, raw = raw,
             format = req.optString("format", "rgb").trim().lowercase(), sampler = reqSampler, scheduler = reqSched)
     }
 
-    /** aspect_ratio "w:h" → (w, h)：App 常用比例直接用 App 自己的档位（sizeOf 已按模型上限处理）；其它按长边 1344、16 的倍数换算 */
     private fun aspectSize(act: MainActivity, model: String, ar: String): Pair<Int, Int> {
         val norm = ar.replace("：", ":").replace("×", ":").replace("*", ":").replace("x", ":")
         val idx = act.RATIOS.indexOfFirst { it.first == norm }
@@ -299,7 +328,12 @@ object ApiServer {
         return if (a >= b) 1344 to r16(1344.0 * b / a) else r16(1344.0 * a / b) to 1344
     }
 
-    // ───────────────────────── 工具 ─────────────────────────
+    private fun parseQuery(q: String): Map<String, String> =
+        q.split('&').mapNotNull { pair ->
+            val idx = pair.indexOf('=')
+            if (idx <= 0) null
+            else URLDecoder.decode(pair.substring(0, idx), "UTF-8") to URLDecoder.decode(pair.substring(idx + 1), "UTF-8")
+        }.toMap()
 
     private fun writeHead(out: BufferedOutputStream, type: String) {
         out.write(("HTTP/1.1 200 OK\r\nContent-Type: $type\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n").toByteArray())

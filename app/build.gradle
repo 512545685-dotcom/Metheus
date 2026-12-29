@@ -30,9 +30,9 @@ android {
         // the debug build signed with the same key where it is at hand, so a debug and a release build install over each other and
         // keep the models (a different key means uninstalling, and that deletes them). Elsewhere it keeps the debug key.
         debug {
-            // 强制与原版 dev.kroma.open.hex 隔离包名，实现双开并保留原版 39.9 GB 数据
-            applicationIdSuffix '.mod'
-            resValue "string", "app_name", "Metheus-Mod"
+            // 强制与原版 dev.kroma.open.hex 及旧残留 dev.kroma.open.hex.mod 隔离包名，绕过签名冲突
+            applicationIdSuffix '.mod2'
+            resValue "string", "app_name", "Metheus-Mod2"
             if (project.hasProperty('side')) applicationIdSuffix '.ntest'
             if (ksFile.exists()) signingConfig signingConfigs.release
         }

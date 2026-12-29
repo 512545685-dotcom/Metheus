@@ -134,7 +134,7 @@ internal fun MainActivity.loraLabel() { val v = loraList(loraModel)
         v.isEmpty() -> tr(R.string.lora_off)
         v.size == 1 -> tr(R.string.lora_on, v[0].first, strengthText(v[0].second))
         else -> tr(R.string.lora_d_together).format(v.size)
-    } }
+    } + if (Vaes.of(loraModel)) "  ·  VAE " + (Vaes.chosen(models.root)?.name ?: tr(R.string.vae_own)) else "" }
 
 /** a LoRA's info.json (what the trainer wrote, plus the tag and note kept here) */
 internal fun MainActivity.loraInfo(d: File) = runCatching { org.json.JSONObject(File(d, "info.json").readText()) }.getOrDefault(org.json.JSONObject())
@@ -258,6 +258,10 @@ internal fun MainActivity.loraSheet(d: File, promptEt: EditText?, after: () -> U
  */
 internal fun MainActivity.loraDialog(promptEt: EditText? = null) {
     val model = loraModel; var dlg: AlertDialog? = null
+    // the VAE that decodes, chosen beside the LoRAs
+    val vaeRow = button("") {}
+    fun vaeLook() { vaeRow.visibility = if (Vaes.of(model)) View.VISIBLE else View.GONE; vaeRow.text = "VAE  ·  " + (Vaes.chosen(models.root)?.name ?: tr(R.string.vae_own)) }
+    vaeRow.setOnClickListener { if (!running) vaePicker { vaeLook(); loraLabel() } }; vaeLook()
     val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val search = field(EditText(this).apply { hint = tr(R.string.search); setSingleLine() })
     val folded = HashSet<String>()
@@ -342,13 +346,13 @@ internal fun MainActivity.loraDialog(promptEt: EditText? = null) {
         override fun onTextChanged(c: CharSequence?, x: Int, y: Int, z: Int) {}
         override fun afterTextChanged(e: android.text.Editable?) = fill()
     })
-    fill(); loraRefill = { fill() }
+    fill(); loraRefill = { fill(); vaeLook() }
     // 新：LoRA 模板（保存的 LoRA 组合，一键部署/取消挂载；配置与实际挂载互不影响）
     var tplBtn: Button? = null
     tplBtn = button(tplEntryLabel(model)) {
         loraTemplatesDialog(promptEt).setOnDismissListener { tplBtn?.text = tplEntryLabel(model) }
     }
-    val v = column(text("LoRA", 20f, true), search, list, tplBtn,
+    val v = column(text(if (Vaes.of(model)) "LoRA · VAE" else "LoRA", 20f, true), vaeRow, search, list, tplBtn,
         button(tr(R.string.add_a_lora_file)) { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_LORA) },
         button(tr(R.string.find_a_lora)) { dlg?.dismiss(); loraBrowser() },
         // fine-tunes too: their button was only in extended mode's gear, where someone with the mode off never looked
@@ -375,6 +379,10 @@ internal fun MainActivity.importModel(uri: android.net.Uri) {
     val fmt = runCatching { contentResolver.openInputStream(uri)?.use { ModelSrc.fromStream(shown, it) } }.getOrNull() ?: ""
     if (fmt.isNotEmpty() && fmt != "gguf" && !ModelSrc.readable(fmt)) { status(tr(R.string.s_is_not_read_by_the).format(ModelSrc.label(fmt))); return }
     Logs.run("model import"); Logs.add("model import: ${size shr 20}MB, $fmt")
+    if (Vaes.looks(shown, size)) {
+        if (Chip.detect()?.smallVtcm == true) { status(tr(R.string.vae_no_chip)); return }        // its tiles are laid out for 8 MB of VTCM
+        importModelAs(uri, shown, size, fmt); return
+    }
     pickFormat(fmt) { importModelAs(uri, shown, size, fmt) }
 }
 

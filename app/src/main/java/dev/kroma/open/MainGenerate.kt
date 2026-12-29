@@ -179,7 +179,7 @@ internal fun MainActivity.generate(jobs: List<Job>) {
     thread {
         var made = 0
         // an Anima generator serves the pictures of a run for as long as they share size and LoRA: see AnimaGen.close
-        var agKept: AnimaGen? = null; var agKey = ""
+        var agKept: AnimaGen? = null; var agKey = ""; var modelAt = ""
         var lastTRun = 0L
         try {
             val root = models.root
@@ -205,6 +205,8 @@ internal fun MainActivity.generate(jobs: List<Job>) {
                 val mage = mageEdits(jobs[k].model) && imgRefs().isNotEmpty()   // Mage-Flow：编辑指令模式
                 Logs.add("gen ${jobs[k].model} ${w}x$h steps $steps seed $seed (${k + 1}/$count) · weights ${weightFmt(jobs[k].model)} · encoder ${encFmt(jobs[k].model)}" +
                     (Advanced.custom(jobs[k].model).takeIf { Custom.isFineTune(root, jobs[k].model) }?.let { " · fine-tune $it" } ?: "")); stepNow = -1; stepsNow = steps; runLoras = jobs[k].loras
+                // another model than the picture before: that one's sessions go, as one left open keeps the DSP process and what is mapped in its 32-bit addresses
+                if (modelAt != jobs[k].model) { if (modelAt != "") { agKept?.close(); agKept = null; Engine.dropBaked(); Engine.vdecDrop() }; modelAt = jobs[k].model }
                 if (jobs[k].model == "yue") { if (makeSong(root, prompt, seed, k, count, tRun)) made++; continue }
                 if (mage) { val rs = imgRefs().mapNotNull { android.graphics.BitmapFactory.decodeFile(it.absolutePath) }
                     if (makeMage(root, qtok, prompt, seed, w, h, rs, k, count, tRun, jobs[k].model)) made++; continue }
@@ -336,24 +338,34 @@ internal fun MainActivity.generate(jobs: List<Job>) {
     }
 }
 
+/** the latent to a picture through the VAE the user chose ([Vaes]) and its name, or the model's own and null. A chosen one that fails does
+ *  not cost the picture: the model's own decodes it, said on the screen */
+private fun MainActivity.decodeFlux2(root: File, x0: FloatArray, gh: Int, gw: Int, vae: File): Pair<android.graphics.Bitmap, String?> {
+    Vaes.chosen(root)?.let { own ->
+        try { return MossGen.decode(x0, gh, gw, vae, own).also { Logs.add("  vae: ${own.name}") } to own.name }
+        catch (e: Exception) { Logs.add("  vae ${own.name} failed: ${e.message?.take(160)}")
+            runOnUiThread { android.widget.Toast.makeText(this, tr(R.string.vae_failed, own.name), android.widget.Toast.LENGTH_LONG).show() } }
+    }
+    return MossGen.decode(x0, gh, gw, vae) to null
+}
+
 /** One FLUX.2 Klein picture (the built-in models are distilled to 4 steps, one pass; a fine-tune's CFG and negative from the extended settings). True when it was saved. */
 internal fun MainActivity.makeKlein(root: File, qtok: QwenTok, prompt: String, steps0: Int, seed: Long, w: Int, h: Int, k: Int, count: Int, tRun: Long, loras: List<Pair<String, Int>> = emptyList(), id: String = "klein"): Boolean {
-    val b = File(root, if (id == "klein9") "klein9_bundle" else "klein_bundle"); val gh = h / 16; val gw = w / 16; val steps = steps0; var t1 = 0L; var d1 = -1
+    val b = File(root, if (id == "klein9") "klein9_bundle" else "klein_bundle"); val gh = h / 16; val gw = w / 16; var t1 = 0L; var d1 = -1
     val vae = File(b, "vae").takeIf { it.isDirectory } ?: File(root, "moss_bundle/vae")
     runOnUiThread { bar.progress = 0; bar.isIndeterminate = true }
     status(tr(R.string.preparing))
     val custom = Custom.engineDir(root, id)
     // a fine-tune (its own sampling, cfg and negative) -- the INT8 copy is the built-in model at another precision, not one
     val fineTune = Custom.isFineTune(root, id)
-    // the extended settings (CFG, negative) only when a fine-tune draws: the built-in models are distilled (cfg 1, one pass, no negative)
-    val kt = Advanced.KLEIN_TURBO
-    val tune = if (fineTune || Advanced.runSampler != null || Advanced.runScheduler != null) Advanced.tuning(id)
-        else Advanced.Tuning(kt.sampler, kt.scheduler, kt.shift.toDouble(), kt.cfg.toDouble(), "")
+    // the extended settings; off, the model's own (the built-in models are distilled: Euler on the release's schedule, one pass)
+    val tune = Advanced.tuning(id)
+    val sig = KleinGen.schedule(gh * gw, steps0, tune.sampler, tune.scheduler, tune.shift); val steps = sig.size - 1
     val x0 = KleinGen(custom ?: File(b, "engine")) { Logs.add(it) }.use { g ->
         val mine = loras.mapNotNull { (n, p) -> File(root, "lora/$id/$n").takeIf { it.isDirectory }?.let { it to p / 100f } }
         if (mine.isNotEmpty()) { g.loraSet = LoraSet.write(File(b, ".set.txt"), mine); Logs.add("lora " + mine.joinToString(", ") { "${it.first.name} ${(it.second * 100).toInt()}" }) }
         val t0 = System.currentTimeMillis()
-        Logs.add("  klein: cfg ${tune.cfg}" + if (tune.usesCfg) ", negative ${tune.negative.length} chars" else "")
+        Logs.add("  klein: $tune")
         val ids = KleinGen.promptIds(qtok, prompt); val ctx = g.context(File(b, "kte"), ids)
         val negIds = if (tune.usesCfg) KleinGen.promptIds(qtok, tune.negative) else null; val negCtx = negIds?.let { g.context(File(b, "kte"), it) }
         Logs.add("  text ${ids.size} tokens · ${(System.currentTimeMillis() - t0) / 1000.0}s · " + ctx.let { c -> var bad = 0; var mx = 0f; for (v in c) { if (!v.isFinite()) bad++ else if (kotlin.math.abs(v) > mx) mx = kotlin.math.abs(v) }; "ctx max|x| %.2f · NaN/inf $bad of ${c.size}".format(mx) })
@@ -367,7 +379,7 @@ internal fun MainActivity.makeKlein(root: File, qtok: QwenTok, prompt: String, s
         val init = if (edit) null else files.firstOrNull()?.let { f -> android.graphics.BitmapFactory.decodeFile(f.absolutePath)?.let { bm -> KleinGen.encodeStart(bm, vae, w, h) { Logs.add(it) }.also { bm.recycle() } } }
         val dn = denoisePct(); val from = if (init == null) 0 else Math.round(steps * (100 - dn) / 100f).coerceIn(0, steps - 1)
         if (init != null) Logs.add("img2img: change $dn%, from step ${from + 1}/$steps")
-        g.generate(ctx, ids.size, gh, gw, seed, steps, { stopRequested }, preview, refs, negCtx, negIds?.size ?: 0, tune.cfg.toFloat(), init, from) { i, u ->
+        g.generate(ctx, ids.size, gh, gw, seed, sig, tune.sampler, tune.shift, { stopRequested }, preview, refs, negCtx, negIds?.size ?: 0, tune.cfg.toFloat(), init, from) { i, u ->
             stepNow = i; stepsNow = steps
             val done = i * nb + u
             if (d1 < 0 || done < d1) { t1 = System.currentTimeMillis(); d1 = done; runOnUiThread { bar.isIndeterminate = false; bar.max = total * 100 } }   // the first report seen, not done == 1: grouped reports or an img2img skip it (t1 stayed 0: millions of minutes)
@@ -381,7 +393,7 @@ internal fun MainActivity.makeKlein(root: File, qtok: QwenTok, prompt: String, s
     if (stopRequested) { status(tr(R.string.stopped)); return false }
     status(tr(R.string.decoding))
     val tVae = System.currentTimeMillis()
-    val bmp0 = MossGen.decode(x0, gh, gw, vae).also { Logs.add("  vae ${System.currentTimeMillis() - tVae}ms") }
+    val (bmp0, ownVae) = decodeFlux2(root, x0, gh, gw, vae).also { Logs.add("  vae ${System.currentTimeMillis() - tVae}ms") }
     // editing with one reference and "changed part only": the reference's own pixels wherever the edit left it about the same
     val mk = imgMask().takeIf { editMode(id) && it.isFile }?.let { android.graphics.BitmapFactory.decodeFile(it.absolutePath) }
     val bmp = if (mk != null)
@@ -391,9 +403,11 @@ internal fun MainActivity.makeKlein(root: File, qtok: QwenTok, prompt: String, s
     else bmp0
     val meta = org.json.JSONObject().apply {
         put("model", modelName(chip!!, id, weightFmt(id))); put("app", "Metheus-Qing"); put("ai_generated", true)
-        put("prompt", prompt); put("seed", seed); put("steps", steps); put("width", w); put("height", h)
-        if (tune.usesCfg) { put("cfg", tune.cfg); if (tune.negative.isNotEmpty()) put("negative", tune.negative) }
+        put("prompt", prompt); put("seed", seed); put("steps", steps0); put("width", w); put("height", h)
+        if (Advanced.on) { put("sampler", tune.sampler); put("scheduler", tune.scheduler); put("shift", tune.shift) }
+        if (Advanced.on || tune.usesCfg) { put("cfg", tune.cfg); if (tune.usesCfg && tune.negative.isNotEmpty()) put("negative", tune.negative) }
         if (fineTune) Advanced.custom(id).takeIf { it.isNotEmpty() }?.let { put("finetune", it) }
+        ownVae?.let { put("vae", it) }
     }.toString()
     if (!deliver(bmp, prompt, "kroma_$seed", meta, id)) return false
     Logs.add("done in ${hhmm1(System.currentTimeMillis() - tRun)}")

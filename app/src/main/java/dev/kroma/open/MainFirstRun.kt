@@ -306,13 +306,16 @@ internal fun MainActivity.setup() {
         totals()
     }
     relist = { listModels() }
+    val newTv = text("", 13f).apply { setTextColor(ACCENT); visibility = View.GONE }
+    fun newer() { models.newerApp()?.let { (name, url) -> newTv.text = tr(R.string.newer_version, name); newTv.visibility = View.VISIBLE
+        newTv.setOnClickListener { runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) } } } }
     go = primary("") {
         if (running) { stopRequested = true; return@primary }
         if (models.server.isEmpty()) { say(tr(R.string.models_not_published, c.npu)); return@primary }
         if (boxes.isEmpty()) {          // first press: only the list
             say(tr(R.string.reading_the_model_list))
             thread {
-                runCatching { models.fetchManifest() }.onSuccess { runOnUiThread { listModels(); info.text = "" } }
+                runCatching { models.fetchManifest() }.onSuccess { runOnUiThread { listModels(); newer(); info.text = "" } }
                     .onFailure { e -> Logs.add("manifest failed: ${e.message}"); say(tr(R.string.failed) + (e.message ?: e.javaClass.simpleName)) }
             }
             return@primary
@@ -367,7 +370,7 @@ internal fun MainActivity.setup() {
             }
         }
     }
-    listModels()
+    listModels(); newer()
     // the list on screen is the saved one; refresh it from the server in the background when one is set
     if (models.server.isNotEmpty()) thread { runCatching { models.fetchManifest() }.onSuccess { runOnUiThread { if (!running) listModels() } } }
     show(column(

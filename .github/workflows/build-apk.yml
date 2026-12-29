@@ -25,10 +25,18 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK & NDK
-        uses: android-actions/setup-android@v3
-        with:
-          ndk-version: '28.2.13676358'
+      - name: Install Android NDK
+        run: |
+          set -e
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          ls -la "$SDK_ROOT/ndk" 2>/dev/null || true
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKMANAGER" ] || SDKMANAGER="$SDK_ROOT/cmdline-tools/16.0/bin/sdkmanager"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "ndk;28.2.13676358"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/28.2.13676358" >> "$GITHUB_ENV"
 
       - name: Install Zig (0.17.1+)
         run: |
@@ -50,7 +58,7 @@ jobs:
             KENGINE_DIR="/tmp/Kengine"
           fi
 
-          NDK_DIR="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME}}"
+          NDK_DIR="${ANDROID_NDK_HOME:-/usr/local/lib/android/sdk/ndk/28.2.13676358}"
           test -n "$NDK_DIR" && test -d "$NDK_DIR"
           NDK="$NDK_DIR" ZIG=/opt/zig/zig ARCHS="v73 v75 v79 v81" bash "$KENGINE_DIR/tools/build.sh"
 

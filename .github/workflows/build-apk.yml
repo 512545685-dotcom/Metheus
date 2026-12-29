@@ -95,6 +95,17 @@ jobs:
                   print(apk, hits)
           EOF
 
+      - name: Print APK SHA-256 fingerprint
+        run: |
+          set -e
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
+          for apk in app/build/outputs/apk/github/debug/app-github-debug.apk app/build/outputs/apk/store/debug/app-store-debug.apk; do
+            if [ -f "$apk" ]; then
+              echo "=== $apk ==="
+              "$APKSIGNER" verify --print-certs "$apk" | grep "SHA-256"
+            fi
+          done
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:

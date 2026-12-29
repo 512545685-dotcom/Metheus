@@ -78,12 +78,7 @@ jobs:
             echo "$DEBUG_KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
             echo "Restored fixed debug.keystore from Secret"
             keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android | grep "SHA256:" || true
-            cat << PROPS > keystore.properties
-storeFile=$HOME/.android/debug.keystore
-storePassword=android
-keyAlias=androiddebugkey
-keyPassword=android
-PROPS
+            printf "storeFile=%s/.android/debug.keystore\nstorePassword=android\nkeyAlias=androiddebugkey\nkeyPassword=android\n" "$HOME" > keystore.properties
           else
             echo "DEBUG_KEYSTORE_B64 not set, Gradle will generate a temporary debug.keystore"
           fi

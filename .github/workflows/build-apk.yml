@@ -16,9 +16,8 @@ jobs:
     steps:
       - name: Checkout repo
         uses: actions/checkout@v4
-
-      - name: Init submodules
-        run: git submodule update --init --recursive
+        with:
+          submodules: recursive
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -26,13 +25,42 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Check engine native libs
+      - name: Set up Android SDK & NDK
+        uses: android-actions/setup-android@v3
+        with:
+          ndk-version: '28.2.13676358'
+
+      - name: Install Zig (0.17.1+)
         run: |
-          ls -la engine || true
-          find app/src/main/jniLibs engine -name "libkengine.so" 2>/dev/null || true
+          set -e
+          ZIG_VER="0.17.1"
+          curl -fsSL "https://ziglang.org/download/${ZIG_VER}/zig-x86_64-linux-${ZIG_VER}.tar.xz" -o /tmp/zig.tar.xz
+          mkdir -p /opt/zig
+          tar -xf /tmp/zig.tar.xz -C /opt/zig --strip-components=1
+          echo "/opt/zig" >> "$GITHUB_PATH"
+          /opt/zig/zig version
+
+      - name: Build Kengine native libraries
+        run: |
+          set -e
+          KENGINE_DIR="${GITHUB_WORKSPACE}/engine"
+          if [ ! -f "$KENGINE_DIR/tools/build.sh" ]; then
+            rm -rf /tmp/Kengine
+            git clone --depth 1 https://github.com/Pixfanthav/Kengine.git /tmp/Kengine
+            KENGINE_DIR="/tmp/Kengine"
+          fi
+
+          NDK_DIR="${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME}}"
+          test -n "$NDK_DIR" && test -d "$NDK_DIR"
+          NDK="$NDK_DIR" ZIG=/opt/zig/zig ARCHS="v73 v75 v79 v81" bash "$KENGINE_DIR/tools/build.sh"
+
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          cp -f "$KENGINE_DIR/out/"*.so app/src/main/jniLibs/arm64-v8a/
+          ls -la app/src/main/jniLibs/arm64-v8a/
 
       - name: Build Debug APK
         run: |
+          set -e
           chmod +x ./gradlew
           ./gradlew assembleDebug --stacktrace
           find app/build/outputs -name "*.apk" -print || true

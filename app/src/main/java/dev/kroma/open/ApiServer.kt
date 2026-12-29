@@ -2,6 +2,8 @@ package dev.kroma.open
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.Environment
 import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
@@ -141,22 +143,32 @@ object ApiServer {
         return "{\"model\":\"$model\",\"steps\":$st,\"width\":${act.sizeW},\"height\":${act.sizeH}}"
     }
 
+    private fun publicModelsRoot(ctx: Context): File? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        if (!Environment.isExternalStorageManager()) return null
+        val dir = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            "Metheus"
+        )
+        val ok = dir.isDirectory || runCatching { dir.mkdirs() }.getOrDefault(false)
+        return if (ok && dir.canWrite()) dir else null
+    }
+
     private fun storageRoots(ctx: Context): List<File> =
-        listOfNotNull(Folders.modelsRoot(ctx), ctx.getExternalFilesDir(null))
+        listOfNotNull(publicModelsRoot(ctx), ctx.getExternalFilesDir(null))
             .distinctBy { runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) }
 
     private fun modelsJson(ctx: Context): String {
         val act = MainActivity.instance
         val current = act?.prefs?.getString("model", "") ?: ctx.getSharedPreferences("kroma", Context.MODE_PRIVATE).getString("model", "") ?: ""
-        val roots = storageRoots(ctx)
         val installedNames = linkedSetOf<String>()
         val customNames = linkedSetOf<String>()
 
-        roots.forEach { root ->
-            root.listFiles()?.filter { it.isDirectory }?.map { it.name }?.forEach { name ->
+        storageRoots(ctx).forEach { filesRoot ->
+            filesRoot.listFiles()?.filter { it.isDirectory }?.map { it.name }?.forEach { name ->
                 if (name != "lora" && name != "custom_models") installedNames.add(name)
             }
-            val customDir = File(root, "custom_models")
+            val customDir = File(filesRoot, "custom_models")
             if (customDir.isDirectory) {
                 customDir.listFiles()
                     ?.filter { it.isDirectory || it.extension.equals("gguf", true) || it.extension.equals("safetensors", true) }
@@ -183,8 +195,8 @@ object ApiServer {
             ?: ""
         val loraMap = linkedMapOf<String, Boolean>()
         if (model.isNotBlank()) {
-            storageRoots(ctx).forEach { root ->
-                val loraDir = File(root, "lora/$model")
+            storageRoots(ctx).forEach { filesRoot ->
+                val loraDir = File(filesRoot, "lora/$model")
                 if (loraDir.isDirectory) {
                     loraDir.listFiles()?.forEach { f ->
                         val name = if (f.isDirectory) f.name else f.nameWithoutExtension

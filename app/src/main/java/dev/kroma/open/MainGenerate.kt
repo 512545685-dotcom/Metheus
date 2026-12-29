@@ -1115,8 +1115,15 @@ internal fun MainActivity.weightFmt(id: String): String {
     return when (runCatching { File(dir, "format.txt").readText().trim().take(2) }.getOrDefault("")) { "q8" -> "Q8"; "q4" -> "Q4"; "i8" -> "INT8"; else -> "fp16" }
 }
 
-/** a model to draw with: an installed pack, or a Z-Image bundle placed on the phone (it is listed then, see the model list) */
-internal fun MainActivity.hasAnyModel() = models.installed(chip!!).any { it.isModel } || (ZImageGen.chipOk(chip) && ZImageGen.present(models.root))
+/** a model to draw with: an installed pack, or a bundle already placed on disk */
+internal fun MainActivity.hasAnyModel(): Boolean {
+    if (models.installed(chip!!).any { it.isModel }) return true
+    val r = models.root
+    if (File(r, "anima_bundle").isDirectory || File(r, "anima").isDirectory) return true
+    if (ZImageGen.chipOk(chip) && ZImageGen.present(r)) return true
+    if (MossGen.present(r) || KleinGen.present(r) || KleinGen.present(r, "klein9_bundle") || SdxlGen.present(r) || MageGen.present(r)) return true
+    return false
+}
 
 /** the text encoder's weight format for the log: the chosen one, or for Z-Image (no set to choose) what its kte/format.txt says */
 internal fun MainActivity.encFmt(model: String) = if (model == "zimage") File(models.root, "zimage_bundle/kte").let { d ->

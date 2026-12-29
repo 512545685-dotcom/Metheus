@@ -58,6 +58,8 @@ jobs:
             KENGINE_DIR="/tmp/Kengine"
           fi
 
+          find "$KENGINE_DIR/tools" -type f \( -name "*.sh" -o -name "*.py" \) -exec sed -i 's/\r$//' {} +
+
           NDK_DIR="${ANDROID_NDK_HOME:-/usr/local/lib/android/sdk/ndk/28.2.13676358}"
           test -n "$NDK_DIR" && test -d "$NDK_DIR"
           NDK="$NDK_DIR" ZIG=/opt/zig/zig ARCHS="v73 v75 v79 v81" bash "$KENGINE_DIR/tools/build.sh"

@@ -1,511 +1,190 @@
 package dev.kroma.open
 
 import android.content.Context
-import android.content.Intent
-import android.os.Build
-import android.os.Environment
-import android.util.Base64
-import org.json.JSONArray
-import org.json.JSONObject
-import java.io.BufferedInputStream
-import java.io.BufferedOutputStream
-import java.io.File
-import java.io.FileInputStream
-import java.io.InputStream
-import java.net.InetAddress
-import java.net.ServerSocket
-import java.net.Socket
-import java.net.URLDecoder
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import android.content.SharedPreferences
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Typeface
+import android.view.View
 
-object ApiServer {
-    const val DEFAULT_PORT = 8081
-    private val NON_MODEL_DIRS = setOf(
-        "lora", "custom", "custom_models", "onnx", "tok", "sam",
-        "krea_bundle", "anima_bundle", "moss_bundle", "plamo", "tags"
-    )
-    private var server: ServerSocket? = null
-    private var runner: Thread? = null
+/**
+ * The advanced mode: off by default, turned on in Settings. When on, a badge stands beside the app's name and the settings
+ * below take effect; when off the app runs exactly as it always has, whatever is stored here.
+ */
+object Advanced {
+    /** What the badge says. One place, so the name can change without touching anything else. */
+    const val BADGE = "EX"
 
-    @Volatile var port = DEFAULT_PORT
-    @Volatile var running = false
-    @Volatile private var doneAt = 0L
-    @Volatile private var genInfo: String? = null
+    val SAMPLERS = listOf("er_sde", "euler", "euler_ancestral", "dpmpp_2m", "dpmpp_2m_sde", "res_multistep", "uni_pc")
+    /** the line under a sampler's name in the list */
+    fun samplerHint(n: String) = when (n) {
+        "er_sde" -> tr(if (kind == "anima") R.string.smp_er_sde else R.string.smp_stochastic);   // "the default for Anima" under Anima only
+        "euler" -> tr(R.string.smp_euler); "euler_ancestral" -> tr(R.string.smp_euler_a)
+        "dpmpp_2m" -> tr(R.string.smp_dpmpp_2m); "dpmpp_2m_sde" -> tr(R.string.smp_dpmpp_2m_sde)
+        "res_multistep" -> tr(R.string.smp_res_multistep); "uni_pc" -> tr(R.string.smp_uni_pc); else -> "" }
+    /** MOSS-Image: HaDeS-MOSS-Turbo (DeVilDoNia, Apache-2.0, LoRAs on the SFT: "turbo8" 8-step v0.7, "turbo4" 4-step v0.6; euler, simple,
+     *  shift 5, CFG 1 fixed) first; then the shared flow samplers for the model as it was released (SFT, or a fine-tune of it: CFG 3, shift 5, 30-50 steps) */
+    val SAMPLERS_MOSS = listOf("turbo8", "turbo4") + SAMPLERS
+    /** a fine-tune with a speed-up already merged in is not offered the turbo LoRAs: a second one on top spoils the picture */
+    fun samplers() = if (kind == "moss" && !mergedOf(custom("moss"))) SAMPLERS_MOSS else SAMPLERS
+    val SCHEDULERS = Sched.NAMES
+    /** Krea 2: its own schedule (the turbo's fixed sigmas, "krea") first, then the shared ones */
+    val SCHEDULERS_KREA = listOf("krea") + Sched.NAMES
+    fun schedulers() = if (kind == "krea") SCHEDULERS_KREA else SCHEDULERS
+    /** a schedule's name on screen: "krea" is Krea 2 Turbo's own fixed schedule (the one it was distilled on) */
+    fun schedLabel(n: String) = if (n == "krea") tr(R.string.krea_turbo) else n
+    /** the model the sampling settings below are for: "anima", "krea", "moss", "klein", "klein9", "sdxl" or "zimage" (each keeps its own) */
+    @Volatile var kind = "anima"
+    /** the settings kind a model on screen uses: its own id, Anima's plain one for the rest */
+    fun kindOf(model: String) = if (model in setOf("krea", "moss", "klein", "klein9", "sdxl", "zimage")) model else "anima"
 
-    @Volatile private var active: MainActivity.Job? = null
-    @Volatile private var lastFile: File? = null
-    @Volatile private var lastError: String? = null
-    private var latch: CountDownLatch? = null
+    private lateinit var p: SharedPreferences
+    fun init(c: Context) { p = c.getSharedPreferences("kroma_advanced", Context.MODE_PRIVATE) }
 
-    @Volatile var lan = false
-        private set
-
-    fun start(ctx: Context) {
-        if (running) return
-        val pr = ctx.getSharedPreferences("kroma", Context.MODE_PRIVATE)
-        val p = pr.getInt("api_port", DEFAULT_PORT)
-        port = if (p in 1024..65535) p else DEFAULT_PORT
-        lan = pr.getBoolean("api_lan", false)
-        try {
-            server = ServerSocket(port, 16, InetAddress.getByName(if (lan) "0.0.0.0" else "127.0.0.1"))
-        } catch (e: Exception) {
-            Logs.add("api: port $port is busy (${e.message})")
-            return
-        }
-        running = true
-        runner = Thread {
-            while (running) {
-                val s = try { server!!.accept() } catch (e: Exception) {
-                    if (running) Logs.add("api: accept loop ended (${e.message}) — API 已停止接收，重启 App 恢复")
-                    break
-                }
-                Thread {
-                    runCatching { handle(ctx, s) }
-                        .onFailure { Logs.add("api: handler error: ${it.message}") }
-                }.apply { isDaemon = true }.start()
-            }
-        }.apply { isDaemon = true; start() }
-        Logs.add("api: listening on ${if (lan) "0.0.0.0" else "127.0.0.1"}:$port")
+    var on: Boolean get() = p.getBoolean("on", false); set(v) { p.edit().putBoolean("on", v).apply() }
+    /** A model's own sampling settings: the built-in Anima is a turbo model; a fine-tune's come from its defaults.txt (written when it
+     *  is brought in, from what its page's sample pictures used), else from its name ("turbo" or not). */
+    class Defaults(val sampler: String, val scheduler: String, val shift: Float, val cfg: Float, val steps: Int)
+    val TURBO = Defaults("er_sde", "simple", 3f, 1f, 10)
+    val BASE = Defaults("er_sde", "simple", 3f, 4f, 28)
+    /** a fine-tune's defaults.txt, read by the activity (it knows where the models are); null when it has none */
+    var defaultsOf: (String) -> Defaults? = { null }
+    val KREA_TURBO = Defaults("euler", "krea", 3f, 1f, 8)
+    val KREA_BASE = Defaults("euler", "simple", 3f, 3.5f, 28)
+    val MOSS_TURBO = Defaults("turbo4", "simple", 5f, 1f, 4)   // 第 11 项：MOSS 默认 turbo4（4 步蒸馏对）/ simple / shift 5 / cfg 1 / 4 步
+    /** a MOSS-Image fine-tune whose file already has a speed-up LoRA merged in: the turbo's settings without its LoRA */
+    val MOSS_MERGED = Defaults("euler", "simple", 5f, 1f, 8)
+    /** whether the MOSS-Image fine-tune of this name is marked so ([Custom.MERGED]); set by the activity, as [defaultsOf] */
+    var mergedOf: (String) -> Boolean = { false }
+    /** FLUX.2 Klein: the built-in models are distilled (4 steps, one pass); a base (not distilled) fine-tune wants CFG and more steps */
+    val KLEIN_TURBO = Defaults("euler", "simple", 3f, 1f, 4)
+    val KLEIN_BASE = Defaults("euler", "simple", 3f, 4f, 25)
+    /** Z-Image Turbo as released: Euler, shift 3, 8 steps, no CFG (with the mode off it runs on the release's own sigmas, which
+     *  "simple" at shift 3 matches but for the first, kept just under 1) */
+    val ZIMAGE_TURBO = Defaults("euler", "simple", 3f, 1f, 8)
+    /** SDXL 1.0 as SdxlGen runs it: its own Euler loop, cfg 7, at least 20 steps (only the negative prompt and cfg are read from here) */
+    val SDXL_DEFAULT = Defaults("euler", "simple", 3f, 7f, 20)
+    fun defaults(): Defaults {
+        if (kind == "krea") { val m = custom("krea"); return if (m.isEmpty()) KREA_TURBO else defaultsOf(m) ?: if (m.contains("turbo", true)) KREA_TURBO else KREA_BASE }
+        if (kind == "klein" || kind == "klein9") { val m = custom(kind); return if (m.isEmpty()) KLEIN_TURBO else defaultsOf(m) ?: if (m.contains("base", true)) KLEIN_BASE else KLEIN_TURBO }
+        if (kind == "sdxl") return SDXL_DEFAULT
+        if (kind == "zimage") { val m = custom("zimage"); return if (m.isEmpty()) ZIMAGE_TURBO else defaultsOf(m) ?: ZIMAGE_TURBO }
+        // MOSS-Image: the turbo for the built-in model and a fine-tune alike (its LoRA goes on top of either); Raw sampling when asked
+        if (kind == "moss") { val m = custom("moss"); val d = if (m.isEmpty()) MOSS_TURBO else defaultsOf(m) ?: MOSS_TURBO
+            return if (d.sampler.startsWith("turbo") && mergedOf(m)) MOSS_MERGED else d }
+        val m = custom("anima"); if (m.isEmpty()) return TURBO
+        return defaultsOf(m) ?: if (m.contains("turbo", true)) TURBO else BASE
     }
+    /** the settings below are kept per Anima that draws: the built-in one under the plain keys (as before), a fine-tune's beside them */
+    private fun key(n: String) = if (kind == "krea" || kind == "moss" || kind == "klein" || kind == "klein9" || kind == "sdxl" || kind == "zimage") custom(kind).let { if (it.isEmpty()) "$kind.$n" else "$kind.$n@$it" }
+                                 else custom("anima").let { if (it.isEmpty()) n else "$n@$it" }
+    var sampler: String get() = p.getString(key("sampler"), null)?.takeIf { it in samplers() } ?: defaults().sampler; set(v) { p.edit().putString(key("sampler"), v).apply() }
+    var scheduler: String get() = p.getString(key("scheduler"), null)?.takeIf { it in schedulers() } ?: defaults().scheduler; set(v) { p.edit().putString(key("scheduler"), v).apply() }
+    var shift: Float get() = if (p.contains(key("shift"))) p.getFloat(key("shift"), 3f) else defaults().shift; set(v) { p.edit().putFloat(key("shift"), v).apply() }
+    var cfg: Float get() = if (p.contains(key("cfg"))) p.getFloat(key("cfg"), 1f) else defaults().cfg; set(v) { p.edit().putFloat(key("cfg"), v).apply() }
+    var negative: String get() = p.getString(key("negative"), "")!!; set(v) { p.edit().putString(key("negative"), v).apply() }
+    /** back to the model's own settings */
+    fun resetSampling() { p.edit().remove(key("sampler")).remove(key("scheduler")).remove(key("shift")).remove(key("cfg")).remove(key("negative")).apply() }
+    /** The node graph in place of the prompt and settings cards (extended mode). */
+    var nodeGraph: Boolean get() = p.getBoolean("node_graph", false); set(v) { p.edit().putBoolean("node_graph", v).apply() }
+    /** how chosen LoRAs reach the blocks (Engine's loraMode): "run", "bake" (copy kept) or "bake_once" (copy removed after) */
+    var loraMode: String get() = p.getString("lora_mode", "run") ?: "run"; set(v) { p.edit().putString("lora_mode", v).apply() }
+    /** 引擎块常驻的内存预留（MB）：越低常驻越多、每步读得越少，但占内存越多。1000–4000，默认 3500（上游行为） */
+    var blockReserveMb: Int get() = p.getInt("block_reserve_mb", 3500).coerceIn(1000, 4000); set(v) { p.edit().putInt("block_reserve_mb", v.coerceIn(1000, 4000)).apply() }
+    /** 引擎保温：后台轻触非驻留块文件，防止闲置后页缓存被逐出（耗电极小，默认关） */
+    var keepWarm: Boolean get() = p.getBoolean("engine_keep_warm", false); set(v) { p.edit().putBoolean("engine_keep_warm", v).apply() }
+    /** 相册严格分类：两个视角各判一次，一致才归类（更准，稍慢） */
+    var strictClassify: Boolean get() = p.getBoolean("album_strict", false); set(v) { p.edit().putBoolean("album_strict", v).apply() }
+    /** 实验性：refiner 结果缓存（同提示词免重算）+ 注意力并行（实验，测试用） */
+    var refineCache: Boolean get() = p.getBoolean("refine_cache", true); set(v) { p.edit().putBoolean("refine_cache", v).apply() }
+    var parallelRefine: Boolean get() = p.getBoolean("refine_parallel", true); set(v) { p.edit().putBoolean("refine_parallel", v).apply() }
+    /** what a fine-tune is converted to: "f16" (as the model was made), "q8" (half the size), "i8" (INT8 W8A8: half the size and
+     *  faster on the NPU) or "q4" (a quarter, lower quality) */
+    var convertFormat: String
+        get() = p.getString("convert_format", if (Chip.detect()?.noFp16 == true) "i8" else "f16") ?: if (Chip.detect()?.noFp16 == true) "i8" else "f16"
+        set(v) { p.edit().putString("convert_format", v).apply() }
+    /** the fine-tune (Custom) that draws for a model ("anima" / "krea"), "" for the bundle's own */
+    fun custom(kind: String) = p.getString("custom_$kind", "") ?: ""
+    fun setCustom(kind: String, name: String) { p.edit().putString("custom_$kind", name).apply() }
+    /** Show the NPU and battery temperatures beside the progress line (off unless asked: a busy NPU reads 90°C, which alarms). */
+    var showHeat: Boolean get() = p.getBoolean("show_heat", false); set(v) { p.edit().putBoolean("show_heat", v).apply() }
+    /** Stop leaves at the next block, the step thrown away (off: at the step's end, which a picture past half the steps survives) */
+    var stopBlock: Boolean get() = p.getBoolean("stop_block", true); set(v) { p.edit().putBoolean("stop_block", v).apply() }
+    /** the engine's per-block diagnosis to the log (largest value, NaN / inf after each block; slower): a kdebug file in the engine's
+     *  weights folder while on, which the engine checks each step (Anima's path), for a bug report that says which block.
+     *  On by default on the chips offered only as a trial (8s, 7+: the log is what the maintainers learn from), off elsewhere; the user's own choice wins */
+    var diagLog: Boolean get() = p.getBoolean("diag_log", Chip.detect()?.let { it.animaOnly || it.noFp16 } == true); set(v) { p.edit().putBoolean("diag_log", v).apply() }
 
-    fun stop() {
-        running = false
-        runCatching { server?.close() }
-        server = null
+    /** The sampling settings in effect for one picture: the defaults when the mode is off. */
+    class Tuning(val sampler: String, val scheduler: String, val shift: Double, val cfg: Double, val negative: String) {
+        val usesCfg get() = cfg > 1.0001
+        override fun toString() = "sampler $sampler, scheduler $scheduler, shift $shift, cfg $cfg${if (usesCfg) " (negative ${negative.length} chars)" else ""}"
     }
+    val DEFAULT = Tuning("er_sde", "simple", 3.0, 1.0, "")
+    /** the settings for model [k] ("anima" / "krea" / "moss") */
+    fun tuning(k: String): Tuning { val was = kind; kind = k; try { return tuning() } finally { kind = was } }
+    /** one request's own sampling (the local API's script-sent sampler/scheduler): that picture only, nothing is saved */
+    @Volatile var runSampler: String? = null
+    @Volatile var runScheduler: String? = null
 
-    fun noteFile(f: File) { if (active != null) { lastFile = f; doneAt = System.currentTimeMillis() } }
-    fun noteGen(gen: String?) { genInfo = gen }
-    fun isApi(): Boolean = active != null
+    /** the model's own settings for [k], whatever the user set */
+    fun tuningDefault(k: String): Defaults { val was = kind; kind = k; try { return defaults() } finally { kind = was } }
+    /** off: the model's own settings (a fine-tune only draws in the mode, so that is the built-in turbo one) */
+    fun tuning() = if (!on) defaults().let { Tuning(runSampler?.takeIf { v -> v in samplers() } ?: it.sampler, runScheduler?.takeIf { v -> v in schedulers() } ?: it.scheduler, it.shift.toDouble(), it.cfg.toDouble(), "") }
+        else Tuning(runSampler?.takeIf { v -> v in samplers() } ?: sampler, runScheduler?.takeIf { v -> v in schedulers() } ?: scheduler, shift.toDouble(), cfg.toDouble(), negative)
 
-    fun finish(ok: Boolean, err: String?) {
-        if (active == null) return
-        Logs.add("api: job finished (${if (ok) "ok" else "failed: ${err ?: "no picture"}"})")
-        lastError = err
-        if (!ok && err == null) lastError = "generation failed"
-        active = null
-        latch?.countDown()
-    }
-
-    private fun handle(ctx: Context, sock: Socket) {
-        sock.use { s ->
-            s.soTimeout = 10 * 60 * 1000
-            val input = BufferedInputStream(s.getInputStream())
-            val out = BufferedOutputStream(s.getOutputStream())
-            val requestLine = readLine(input) ?: return
-            val parts = requestLine.split(' ')
-            if (parts.size < 2) return
-            val method = parts[0]
-            val rawTarget = parts[1]
-            val path = rawTarget.substringBefore('?')
-            val query = if ('?' in rawTarget) parseQuery(rawTarget.substringAfter('?')) else emptyMap()
-            var contentLength = 0
-            while (true) {
-                val h = readLine(input) ?: break
-                if (h.isEmpty()) break
-                if (h.startsWith("Content-Length:", ignoreCase = true)) {
-                    contentLength = h.substringAfter(':').trim().toIntOrNull() ?: 0
-                }
-            }
-            val body = if (contentLength > 0) readN(input, contentLength) else ByteArray(0)
-            when {
-                method == "GET" && (path == "/" || path == "/health" || path == "/status") -> sendJson(out, statusJson())
-                method == "GET" && path == "/props" -> sendJson(out, propsJson())
-                method == "GET" && path == "/models" -> sendJson(out, modelsJson(ctx))
-                method == "GET" && path == "/loras" -> sendJson(out, lorasJson(ctx, query["model"]))
-                method == "OPTIONS" -> {
-                    out.write(
-                        ("HTTP/1.1 204 No Content\r\n" +
-                            "Access-Control-Allow-Origin: *\r\n" +
-                            "Access-Control-Allow-Headers: *\r\n" +
-                            "Access-Control-Allow-Methods: GET,POST,OPTIONS\r\n" +
-                            "Content-Length: 0\r\n\r\n").toByteArray()
-                    )
-                    out.flush()
-                }
-                method == "GET" && path == "/last.png" -> {
-                    val f = lastFile
-                    if (f != null && f.isFile) {
-                        val len = f.length()
-                        out.write(
-                            ("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\n" +
-                                "Content-Length: $len\r\nConnection: close\r\n\r\n").toByteArray()
-                        )
-                        FileInputStream(f).use { fis -> fis.copyTo(out) }
-                        out.flush()
-                    } else {
-                        out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".toByteArray())
-                        out.flush()
-                    }
-                }
-                method == "POST" && path == "/generate" -> {
-                    Logs.add("api: /generate received")
-                    generate(ctx, out, body)
-                }
-                else -> {
-                    out.write(
-                        ("HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\n" +
-                            "Access-Control-Allow-Origin: *\r\nContent-Length: 22\r\n\r\n" +
-                            "{\"error\":\"not found\"}").toByteArray()
-                    )
-                    out.flush()
-                }
-            }
+    /**
+     * The badge, drawn from the same shapes as the design (an SVG of 66 x 26 units): a slanted dark plate, an accent band down the
+     * left edge, a row of halftone dots along the bottom growing from left to right (noise settling into a picture), the word in
+     * white, and an orange outline.
+     */
+    class Badge(c: Context) : View(c) {
+        private val plate = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(0x17, 0x18, 0x1C) }
+        private val accent = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.palette.dark }
+        private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.palette.dark; style = Paint.Style.STROKE; strokeWidth = 1.2f; strokeJoin = Paint.Join.ROUND }
+        private val word = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 13f; textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); letterSpacing = 0.04f; isFakeBoldText = true }
+        private fun poly(vararg xy: Float) = Path().apply { moveTo(xy[0], xy[1]); var i = 2; while (i < xy.size) { lineTo(xy[i], xy[i + 1]); i += 2 }; close() }
+        // The design is 66 units wide for a three-letter word; a longer word widens the plate by its extra width, the slanted ends
+        // and the left band staying as they are and the dots spreading along the bottom.
+        private val extra = maxOf(0f, word.measureText(BADGE) - word.measureText("PRO"))
+        private val wide = 66f + extra
+        private fun x(v: Float) = if (v > 30f) v + extra else v              // points of the right half move right
+        private val frame = poly(8f, 1f, x(63f), 1f, x(57.9f), 17f, x(52f), 23f, 1f, 23f)
+        private val band = poly(8.6f, 1.8f, 11.4f, 1.8f, 5.55f, 20.2f, 7f, 20.2f, 6.3f, 22.3f, 2.08f, 22.3f)
+        private val radii = floatArrayOf(0.3f, 0.38f, 0.46f, 0.54f, 0.62f, 0.7f, 0.76f, 0.82f, 0.88f, 0.94f, 1f, 1f, 1f, 1f)
+        private val dotStep = (x(48f) - 9f) / (radii.size - 1)
+        /** Height in dp: about two thirds of the 24sp title beside it. */
+        private val heightDp = 17f
+        /** Pixels between the plate's bottom edge and the view's bottom (the outline's margin), for lining it up with text. */
+        fun plateBelow() = heightDp * resources.displayMetrics.density * 2f / 26f
+        /** The plate's bottom edge, in pixels from the view's top (the outline runs from 2/26 to 24/26 of the height). */
+        fun plateBottom() = measuredHeight * 24f / 26f
+        override fun onMeasure(w: Int, h: Int) {
+            val hh = (heightDp * resources.displayMetrics.density).toInt(); setMeasuredDimension((hh * (wide + 1f) / 26f).toInt() + 2, hh)
         }
-    }
-
-    private fun statusJson(): String {
-        val act = MainActivity.instance
-        return "{\"status\":\"ok\",\"app\":\"Metheus-Qing\",\"version\":\"${BuildConfig.VERSION_NAME}\",\"port\":$port,\"lan\":$lan" +
-            ",\"activity\":${act != null},\"busy\":${act?.running == true},\"generating\":${active != null}}"
-    }
-
-    private fun propsJson(): String {
-        val act = MainActivity.instance ?: return "{\"error\":\"Metheus-Qing is not running\"}"
-        val model = act.prefs.getString("model", "") ?: ""
-        val st = act.stepsUi.takeIf { it > 0 } ?: act.prefs.getInt("steps", 8)
-        return "{\"model\":\"$model\",\"steps\":$st,\"width\":${act.sizeW},\"height\":${act.sizeH}}"
-    }
-
-    private fun publicModelsRoot(ctx: Context): File? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
-        if (!Environment.isExternalStorageManager()) return null
-        val dir = File(
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-            "Metheus"
-        )
-        val ok = dir.isDirectory || runCatching { dir.mkdirs() }.getOrDefault(false)
-        return if (ok && dir.canWrite()) dir else null
-    }
-
-    private fun storageRoots(ctx: Context): List<File> =
-        listOfNotNull(publicModelsRoot(ctx), ctx.getExternalFilesDir(null))
-            .distinctBy { runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) }
-
-    private fun modelsJson(ctx: Context): String {
-        val act = MainActivity.instance
-        val current = act?.prefs?.getString("model", "")
-            ?: ctx.getSharedPreferences("kroma", Context.MODE_PRIVATE).getString("model", "")
-            ?: ""
-        val installedNames = linkedSetOf<String>()
-        val customNames = linkedSetOf<String>()
-
-        storageRoots(ctx).forEach { filesRoot ->
-            filesRoot.listFiles()?.filter { it.isDirectory }?.map { it.name }?.forEach { name ->
-                if (!name.startsWith(".") && name !in NON_MODEL_DIRS && !name.endsWith("_bundle")) {
-                    installedNames.add(name)
-                }
-            }
-            val customDir = File(filesRoot, "custom")
-            if (customDir.isDirectory) {
-                customDir.listFiles()
-                    ?.filter {
-                        !it.name.startsWith(".") && (
-                            it.isDirectory ||
-                                it.extension.equals("gguf", true) ||
-                                it.extension.equals("safetensors", true)
-                            )
-                    }
-                    ?.map { if (it.isDirectory) it.name else it.nameWithoutExtension }
-                    ?.filter { it.isNotBlank() }
-                    ?.forEach { customNames.add(it) }
-            }
+        /** Where the word is drawn so its slanted letters sit in the middle of the plate's open part: the letters' own outline,
+         *  slanted as drawn, centred between the accent band's right edge and the plate's right edge at the letters' mid-height
+         *  (the plate is slanted and banded, so the middle of its width is not where the eye puts its middle). */
+        private val textX: Float by lazy {
+            val p = Path(); word.getTextPath(BADGE, 0, BADGE.length, 0f, 17f, p)
+            p.transform(android.graphics.Matrix().apply { setSkew(-0.32f, 0f) })
+            val b = android.graphics.RectF(); p.computeBounds(b, true)
+            val ym = (b.top + b.bottom) / 2
+            val left = 11.4f - (ym - 1.8f) * (5.85f / 18.4f)                      // the band's right edge, (11.4, 1.8) to (5.55, 20.2)
+            val right = x(63f) - (ym - 1f) * (5.1f / 16f)                       // the plate's right edge, (63, 1) to (57.9, 17)
+            (left + right) / 2 - (b.left + b.right) / 2                          // the text drawn centred at 0 has its ink centre at (b.left + b.right) / 2
         }
-
-        val installed = JSONArray().apply { installedNames.sorted().forEach { put(it) } }
-        val customModels = JSONArray().apply { customNames.sorted().forEach { put(it) } }
-        return JSONObject().apply {
-            put("current", current)
-            put("models", installed)
-            put("custom_models", customModels)
-        }.toString()
-    }
-
-    private fun lorasJson(ctx: Context, requestedModel: String?): String {
-        val act = MainActivity.instance
-        val model = requestedModel?.trim()?.takeIf { it.isNotEmpty() }
-            ?: act?.prefs?.getString("model", "")
-            ?: ctx.getSharedPreferences("kroma", Context.MODE_PRIVATE).getString("model", "")
-            ?: ""
-        val loraMap = linkedMapOf<String, Boolean>()
-        if (model.isNotBlank()) {
-            storageRoots(ctx).forEach { filesRoot ->
-                val loraDir = File(filesRoot, "lora/$model")
-                if (loraDir.isDirectory) {
-                    loraDir.listFiles()?.forEach { f ->
-                        if (f.name.startsWith(".")) return@forEach
-                        val name = if (f.isDirectory) f.name else f.nameWithoutExtension
-                        if (name.isNotBlank()) {
-                            val prev = loraMap[name]
-                            loraMap[name] = (prev == true) || f.isDirectory
-                        }
-                    }
-                }
-            }
+        override fun onDraw(c: Canvas) {
+            val s = height / 26f
+            c.save(); c.scale(s, s); c.translate(1f, 1f)
+            c.drawPath(frame, plate); c.drawPath(band, accent)
+            radii.forEachIndexed { i, r -> c.drawCircle(9f + i * dotStep, 21.3f, r, accent) }
+            c.save(); c.skew(-0.32f, 0f); c.drawText(BADGE, textX, 17f, word); c.restore()
+            c.drawPath(frame, line)
+            c.restore()
         }
-        val arr = JSONArray()
-        loraMap.entries.sortedBy { it.key.lowercase() }.forEach { (name, isDir) ->
-            arr.put(JSONObject().put("name", name).put("is_dir", isDir))
-        }
-        return JSONObject().apply {
-            put("model", model)
-            put("loras", arr)
-        }.toString()
-    }
-
-    private fun generate(ctx: Context, out: BufferedOutputStream, body: ByteArray) {
-        var act = MainActivity.instance
-        if (act == null) {
-            Logs.add("api: no UI instance — relaunching the activity (system recycled it)")
-            runCatching {
-                ctx.startActivity(
-                    Intent(ctx, HomeActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                )
-            }.onFailure { Logs.add("api: relaunch failed: ${it.message}") }
-            val t0 = System.currentTimeMillis()
-            while (MainActivity.instance == null && System.currentTimeMillis() - t0 < 6000) Thread.sleep(100)
-            act = MainActivity.instance
-            if (act == null) {
-                Logs.add("api: relaunch did not produce a UI instance in 6 s — refusing")
-                sseError(out, "Metheus-Qing is not running and could not start itself. Open the app once (and allow Display-over-other-apps in its settings).")
-                return
-            }
-            Logs.add("api: UI instance back in ${System.currentTimeMillis() - t0} ms")
-        }
-        if (act.running || active != null) {
-            Logs.add("api: rejected busy (running=${act.running}, api=${active != null})")
-            sseError(out, "busy: another generation is running")
-            return
-        }
-
-        val reqJson = try {
-            JSONObject(String(body, Charsets.UTF_8))
-        } catch (e: Exception) {
-            Logs.add("api: invalid json: ${e.message}")
-            sseError(out, "invalid json: ${e.message}")
-            return
-        }
-
-        val job = try {
-            buildJob(act, reqJson)
-        } catch (e: Exception) {
-            Logs.add("api: bad request: ${e.message}")
-            sseError(out, "bad request: ${e.message}")
-            return
-        }
-        if (job.prompt.isBlank()) {
-            Logs.add("api: rejected empty prompt")
-            sseError(out, "empty prompt")
-            return
-        }
-
-        active = job; lastFile = null; lastError = null; doneAt = 0; genInfo = null
-        latch = CountDownLatch(1)
-        val t0 = System.currentTimeMillis()
-        writeHead(out, "text/event-stream; charset=utf-8")
-        sse(out, """{"type":"progress","step":0,"total_steps":${job.steps},"percent":0}""")
-        out.flush()
-        act.runOnUiThread {
-            runCatching { act.generate(listOf(job)) }
-                .onFailure { e ->
-                    Logs.add("api: ui generate threw: ${e.message}")
-                    finish(false, e.message ?: "ui generate failed")
-                }
-        }
-        Logs.add("api: job started (model=${job.model}, ${job.w}×${job.h}, ${job.steps} steps, loras=${job.loras.size})")
-
-        val deadline = System.currentTimeMillis() + 30 * 60 * 1000L
-        while (System.currentTimeMillis() < deadline) {
-            if (latch?.await(200, TimeUnit.MILLISECONDS) == true) break
-            val total = act.stepsNow.coerceAtLeast(job.steps)
-            val step = act.stepNow.coerceAtLeast(0)
-            val pct = if (total > 0) (step * 100 / total).coerceIn(0, 99) else 0
-            runCatching {
-                sse(out, """{"type":"progress","step":$step,"total_steps":$total,"percent":$pct}""")
-                out.flush()
-            }
-        }
-        if (latch?.count == 1L) {
-            Logs.add("api: generation timed out")
-            runCatching {
-                sse(out, """{"type":"error","message":"timeout after 30 minutes"}""")
-                out.flush()
-            }
-            active = null
-            return
-        }
-        val f = lastFile
-        if (f != null && f.isFile) {
-            val jpeg = job.format == "jpeg"
-            try {
-                val bmp = android.graphics.BitmapFactory.decodeFile(f.path)
-                if (bmp != null) {
-                    val bw: Int
-                    val bh: Int
-                    val b64: String
-                    try {
-                        bw = bmp.width
-                        bh = bmp.height
-                        b64 = if (jpeg) {
-                            val bo = java.io.ByteArrayOutputStream()
-                            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, bo)
-                            Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP)
-                        } else {
-                            val px = IntArray(bw * bh)
-                            bmp.getPixels(px, 0, bw, 0, 0, bw, bh)
-                            val rgb = ByteArray(bw * bh * 3)
-                            var o = 0
-                            for (c in px) {
-                                rgb[o++] = (c shr 16).toByte()
-                                rgb[o++] = (c shr 8).toByte()
-                                rgb[o++] = c.toByte()
-                            }
-                            Base64.encodeToString(rgb, Base64.NO_WRAP)
-                        }
-                    } finally {
-                        bmp.recycle()
-                    }
-                    val imgFmt = if (jpeg) ",\"img\":\"jpeg\"" else ""
-                    val tGen = if (doneAt > 0) doneAt - t0 else System.currentTimeMillis() - t0
-                    val stages = genInfo?.let { g -> runCatching { JSONObject(g) }.getOrNull() }?.let { g ->
-                        buildString {
-                            g.optDouble("seconds", -1.0).takeIf { it >= 0 }?.let { append(",\"app_seconds\":$it") }
-                            g.optDouble("text_encoder_s", -1.0).takeIf { it >= 0 }?.let { append(",\"text_encoder_s\":$it") }
-                            g.optDouble("refiner_s", -1.0).takeIf { it >= 0 }?.let { append(",\"refiner_s\":$it") }
-                            g.optDouble("dit_s", -1.0).takeIf { it >= 0 }?.let { append(",\"dit_s\":$it") }
-                            g.optDouble("vae_s", -1.0).takeIf { it >= 0 }?.let { append(",\"vae_s\":$it") }
-                            g.optInt("prompt_tokens", 0).takeIf { it > 0 }?.let { append(",\"prompt_tokens\":$it") }
-                        }
-                    } ?: ""
-                    sse(out, """{"type":"complete","image":"$b64","width":$bw,"height":$bh,"seed":${job.seed ?: 0},"generation_time_ms":$tGen$imgFmt$stages}""")
-                } else {
-                    sse(out, """{"type":"error","message":"could not decode the picture"}""")
-                }
-            } catch (e: OutOfMemoryError) {
-                Logs.add("api: OOM encoding result image: ${e.message}")
-                sse(out, """{"type":"error","message":"out of memory encoding image"}""")
-            }
-        } else {
-            sse(out, """{"type":"error","message":"${(lastError ?: "no picture").replace("\"", "'")}"}""")
-        }
-        runCatching { out.flush() }
-    }
-
-    private fun buildJob(act: MainActivity, req: JSONObject): MainActivity.Job {
-        val customModel = req.optString("custom_model", "").trim()
-        val model = req.optString("model", "").ifEmpty { act.prefs.getString("model", "") ?: "krea" }
-        val steps = req.optInt("steps", 0).takeIf { it > 0 } ?: act.stepsUi.takeIf { it > 0 } ?: act.prefs.getInt("steps", 8)
-        val w0 = req.optInt("width", 0)
-        val h0 = req.optInt("height", 0)
-        val size = req.optInt("size", 0)
-        val rawPrompt = req.optString("prompt", "")
-        val promptSize = act.apiPromptRatio(model, rawPrompt, req)
-        val (dw, dh) = when {
-            promptSize != null -> promptSize
-            size > 0 -> size to size
-            w0 > 0 && h0 > 0 -> w0 to h0
-            else -> {
-                val ar = req.optString("aspect_ratio", "").trim()
-                if (ar.isNotEmpty()) aspectSize(act, model, ar)
-                else if (act.sizeW > 0 && act.sizeH > 0) act.sizeW to act.sizeH
-                else act.sizeOf(model, act.prefs.getInt("ratio", 0))
-            }
-        }
-        val w = if (w0 > 0) w0 else dw
-        val h = if (h0 > 0) h0 else dh
-        val seed = if (req.has("seed") && !req.isNull("seed")) req.optLong("seed") else null
-
-        // 显式传 loras: [] 时返回空列表，绝不回退到 act.loraList(model)
-        val loras: List<Pair<String, Int>> = if (req.has("loras") && !req.isNull("loras")) {
-            val reqLoras = req.optJSONArray("loras")
-            if (reqLoras == null) emptyList()
-            else (0 until reqLoras.length()).mapNotNull { i ->
-                when (val o = reqLoras.opt(i)) {
-                    is String -> o.takeIf { it.isNotBlank() }?.let { it to 100 }
-                    is JSONObject -> o.optString("name", "").takeIf { it.isNotEmpty() }?.let {
-                        val pct = when {
-                            o.has("pct") && !o.isNull("pct") -> o.optInt("pct", 100)
-                            o.has("weight") && !o.isNull("weight") -> Math.round(o.optDouble("weight", 1.0) * 100.0).toInt()
-                            else -> 100
-                        }
-                        it to pct
-                    }
-                    else -> null
-                }
-            }
-        } else {
-            act.loraList(model)
-        }
-
-        val reqSampler = req.optString("sampler", "").trim().takeIf { it.isNotEmpty() }
-        val reqSched = req.optString("scheduler", "").trim().takeIf { it.isNotEmpty() }
-        if (req.has("custom_model")) {
-            val kind = Advanced.kindOf(model)
-            runCatching { Advanced.setCustom(kind, customModel) }
-                .onSuccess { Logs.add("api: setCustom($kind, '$customModel')") }
-                .onFailure { Logs.add("api: setCustom failed: ${it.message}") }
-        }
-        val expanded = act.expandPromptFor(model, rawPrompt)
-        return MainActivity.Job(
-            expanded, steps, seed, w, h, model, loras, raw = rawPrompt,
-            format = req.optString("format", "rgb").trim().lowercase(),
-            sampler = reqSampler, scheduler = reqSched
-        )
-    }
-
-    private fun aspectSize(act: MainActivity, model: String, ar: String): Pair<Int, Int> {
-        val norm = ar.replace("：", ":").replace("×", ":").replace("*", ":").replace("x", ":")
-        val idx = act.RATIOS.indexOfFirst { it.first == norm }
-        if (idx >= 0) return act.sizeOf(model, idx)
-        val m = Regex("^(\\d+)\\s*:\\s*(\\d+)$").find(norm) ?: return act.sizeOf(model, act.prefs.getInt("ratio", 0))
-        val a = m.groupValues[1].toInt(); val b = m.groupValues[2].toInt()
-        if (a <= 0 || b <= 0) return act.sizeOf(model, act.prefs.getInt("ratio", 0))
-        fun r16(v: Double) = (Math.round(v / 16.0) * 16).toInt().coerceAtLeast(256)
-        return if (a >= b) 1344 to r16(1344.0 * b / a) else r16(1344.0 * a / b) to 1344
-    }
-
-    private fun parseQuery(q: String): Map<String, String> =
-        q.split('&').mapNotNull { pair ->
-            val idx = pair.indexOf('=')
-            if (idx <= 0) null
-            else URLDecoder.decode(pair.substring(0, idx), "UTF-8") to URLDecoder.decode(pair.substring(idx + 1), "UTF-8")
-        }.toMap()
-
-    private fun writeHead(out: BufferedOutputStream, type: String) {
-        out.write(("HTTP/1.1 200 OK\r\nContent-Type: $type\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n").toByteArray())
-        out.flush()
-    }
-
-    private fun sendJson(out: BufferedOutputStream, json: String) {
-        val b = json.toByteArray()
-        out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n").toByteArray())
-        out.write(b); out.flush()
-    }
-
-    private fun sse(out: BufferedOutputStream, json: String) {
-        out.write("data: $json\n\n".toByteArray())
-    }
-
-    private fun sseError(out: BufferedOutputStream, msg: String) {
-        writeHead(out, "text/event-stream; charset=utf-8")
-        runCatching { sse(out, """{"type":"error","message":"${msg.replace("\"", "'")}"}"""); out.flush() }
-    }
-
-    private fun readLine(input: InputStream): String? {
-        val sb = StringBuilder()
-        while (true) {
-            val c = input.read()
-            if (c < 0) return if (sb.isEmpty()) null else sb.toString()
-            if (c == '\n'.code) return sb.toString().trimEnd('\r')
-            sb.append(c.toChar())
-        }
-    }
-
-    private fun readN(input: InputStream, n: Int): ByteArray {
-        val b = ByteArray(n); var off = 0
-        while (off < n) { val r = input.read(b, off, n - off); if (r < 0) break; off += r }
-        return b
     }
 }

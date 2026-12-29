@@ -56,6 +56,18 @@ internal fun MainActivity.loraList(model: String): List<Pair<String, Int>> {
         .filter { File(loraRoot(model), it.first).isDirectory }
 }
 
+/** 挂载来源：name → "m"（手动/模板）或 "a"（激活词自动）。旧数据无字段默认 m */
+internal fun MainActivity.loraSrcMap(model: String): MutableMap<String, String> {
+    val m = HashMap<String, String>()
+    val raw = prefs.getString("loras_$model", null) ?: return m
+    val a = runCatching { org.json.JSONArray(raw) }.getOrNull() ?: return m
+    for (i in 0 until a.length()) { val o = a.optJSONObject(i) ?: continue; m[o.getString("name")] = o.optString("src", "m") }
+    return m
+}
+
+internal fun MainActivity.loraAutoOn(model: String, name: String): Boolean =
+    runCatching { loraInfo(File(loraRoot(model), name)).optBoolean("trig_auto", true) }.getOrDefault(true)
+
 /** 每个 LoRA 上次用过的强度（卸载后重挂恢复；从未用过默认 100） */
 private fun MainActivity.loraMem(model: String): org.json.JSONObject =
     runCatching { org.json.JSONObject(prefs.getString("lora_mem_$model", "{}") ?: "{}") }.getOrDefault(org.json.JSONObject())
@@ -65,8 +77,46 @@ internal fun MainActivity.rememberLoraPct(model: String, name: String, pct: Int)
 }
 
 internal fun MainActivity.setLoraList(model: String, v: List<Pair<String, Int>>) {
-    val a = org.json.JSONArray(); v.forEach { (n, p) -> a.put(org.json.JSONObject().put("name", n).put("pct", p)) }
+    val src = loraSrcMap(model)
+    val a = org.json.JSONArray(); v.forEach { (n, p) -> a.put(org.json.JSONObject().put("name", n).put("pct", p).put("src", src[n] ?: "m")) }
     prefs.edit().putString("loras_$model", a.toString()).remove("lora_$model").remove("lora_pct_$model").apply()
+}
+
+/** 自动挂载/卸载（激活词）：写入并带 src=a 标记 */
+internal fun MainActivity.setLoraListAuto(model: String, v: List<Pair<String, Int>>) {
+    val a = org.json.JSONArray(); v.forEach { (n, p) -> a.put(org.json.JSONObject().put("name", n).put("pct", p).put("src", "a")) }
+    prefs.edit().putString("loras_$model", a.toString()).remove("lora_$model").remove("lora_pct_$model").apply()
+}
+
+/**
+ * 激活词自动挂载（MOSS 等）：提示词含 LoRA 触发词 → 自动挂载（src=a）；
+ * 不含且该 LoRA 是激活词挂载且开了"随提示词开关" → 自动卸载。手动/模板挂载（src=m）不受影响。
+ * 在每次生图前调用（界面、8081、模板部署后统一走这里）。
+ */
+internal fun MainActivity.loraAutoScan(model: String, prompt: String): List<Pair<String, Int>> {
+    val cur = loraList(model); val src = loraSrcMap(model)
+    val p = prompt.lowercase()
+    val changed = ArrayList<Pair<String, Int>>()
+    var dirty = false
+    // 已挂载：手动跳过；自动的看提示词
+    for ((n, pct) in cur) {
+        if (src[n] != "a") { changed.add(n to pct); continue }
+        val d = File(loraRoot(model), n); val words = loraTrigger(d).split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        if (words.any { p.contains(it) }) changed.add(n to pct)
+        else if (loraAutoOn(model, n)) { dirty = true; Logs.add("lora auto: $n 卸载（提示词无触发词）") }
+        else changed.add(n to pct)
+    }
+    // 未挂载的：触发词命中且勾选 → 自动挂载
+    val mounted = cur.map { it.first }.toSet()
+    val rootDir: java.io.File = loraRoot(model)
+    rootDir.listFiles()?.filter { it.isDirectory && it.name !in mounted }?.forEach { d ->
+        val words = loraTrigger(d).split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        if (words.isNotEmpty() && words.any { p.contains(it) } && loraAutoOn(model, d.name)) {
+            dirty = true; changed.add(d.name to loraRememberedPct(model, d.name)); Logs.add("lora auto: ${d.name} 挂载（提示词含触发词）")
+        }
+    }
+    if (dirty) setLoraListAuto(model, changed)
+    return changed
 }
 
 internal fun MainActivity.loraOf(model: String) = loraList(model).firstOrNull()?.let { File(loraRoot(model), it.first) }?.takeIf { it.isDirectory }
@@ -207,6 +257,11 @@ internal fun MainActivity.loraSheet(d: File, promptEt: EditText?, after: () -> U
     box.addView(note(tr(R.string.trigger_words_which_follow_it_into)))
     val trigEt = field(EditText(this).apply { setText(loraTrigger(d)); setSingleLine() })
     box.addView(trigEt)
+    // 激活词自动挂载：提示词不含激活词时自动卸载（仅对激活词挂载的生效；手动/模板挂载不受影响）
+    val trigAuto = android.widget.CheckBox(this).apply {
+        text = "随提示词开关（提示词不含激活词时自动卸载）"; textSize = 13f; setTextColor(INK)
+        isChecked = o.optBoolean("trig_auto", true) }
+    box.addView(trigAuto)
     val trg = o.optJSONArray("triggers")
     if (trg != null && trg.length() > 0) {
         box.addView(note(tr(R.string.trigger_words_tap_to_add)))
@@ -229,7 +284,7 @@ internal fun MainActivity.loraSheet(d: File, promptEt: EditText?, after: () -> U
         .setPositiveButton("OK") { _, _ ->
             val was = loraTrigger(d)
             loraInfoPut(d, "tag", tagEt.text.toString().trim()); loraInfoPut(d, "note", noteEt.text.toString().trim())
-            loraInfoPut(d, "trig", trigEt.text.toString().trim())
+            loraInfoPut(d, "trig", trigEt.text.toString().trim()); loraInfoPut(d, "trig_auto", trigAuto.isChecked.toString())
             labelEt.text.toString().trim().let { lb -> loraInfoPut(d, "label", if (lb == loraTitle(d) && !loraInfo(d).has("label")) "" else lb) }
             // in use and its trigger changed: the prompt follows
             if (loraList(d.parentFile?.name ?: "krea").any { it.first == d.name } && was != loraTrigger(d)) {
@@ -276,7 +331,8 @@ internal fun MainActivity.loraDialog(promptEt: EditText? = null) {
             val at = chosen.indexOfFirst { it.first == d.name }; val on = at >= 0
             val pending = loraPending(d)   // 下载完还没转换：暗淡显示，点击询问转换
             val name = TextView(this).apply {
-                text = (if (pending) "" else if (on) "${at + 1}. " else "") + loraTitle(d) + if (pending) "  ·  " + tr(R.string.pending_convert) else ""
+                val auto = on && loraSrcMap(model)[d.name] == "a"
+                text = (if (pending) "" else if (on) "${at + 1}. " else "") + loraTitle(d) + (if (auto) " 〔自动〕" else "") + if (pending) "  ·  " + tr(R.string.pending_convert) else ""
                 textSize = 15f; setPadding(px(14), px(13), px(6), px(13))
                 setTextColor(when { pending -> MUTED; on -> ACCENT; else -> INK })
                 alpha = if (pending) 0.55f else 1f
@@ -290,6 +346,7 @@ internal fun MainActivity.loraDialog(promptEt: EditText? = null) {
                         chosen.firstOrNull { it.first == d.name }?.let { rememberLoraPct(model, d.name, it.second) }
                         v.removeAll { it.first == d.name }
                     } else v.add(d.name to loraRememberedPct(model, d.name))
+                    loraSrcMap(model)[d.name] = "m"   // 手动操作：来源标记为手动
                     setLoraList(model, v)
                     if (!on) mossStepLoraAuto(model, d)
                     promptTrigger(d, !on, promptEt); loraLabel(); fill()

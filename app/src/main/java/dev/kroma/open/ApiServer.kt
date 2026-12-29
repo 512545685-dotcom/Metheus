@@ -141,20 +141,33 @@ object ApiServer {
         return "{\"model\":\"$model\",\"steps\":$st,\"width\":${act.sizeW},\"height\":${act.sizeH}}"
     }
 
+    private fun storageRoots(ctx: Context): List<File> =
+        listOfNotNull(Folders.modelsRoot(ctx), ctx.getExternalFilesDir(null))
+            .distinctBy { runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) }
+
     private fun modelsJson(ctx: Context): String {
         val act = MainActivity.instance
         val current = act?.prefs?.getString("model", "") ?: ctx.getSharedPreferences("kroma", Context.MODE_PRIVATE).getString("model", "") ?: ""
-        val filesRoot = ctx.getExternalFilesDir(null)
-        val installed = JSONArray()
-        val customModels = JSONArray()
-        filesRoot?.listFiles()?.filter { it.isDirectory }?.map { it.name }?.sorted()?.forEach { name ->
-            if (name != "lora") installed.put(name)
+        val roots = storageRoots(ctx)
+        val installedNames = linkedSetOf<String>()
+        val customNames = linkedSetOf<String>()
+
+        roots.forEach { root ->
+            root.listFiles()?.filter { it.isDirectory }?.map { it.name }?.forEach { name ->
+                if (name != "lora" && name != "custom_models") installedNames.add(name)
+            }
+            val customDir = File(root, "custom_models")
+            if (customDir.isDirectory) {
+                customDir.listFiles()
+                    ?.filter { it.isDirectory || it.extension.equals("gguf", true) || it.extension.equals("safetensors", true) }
+                    ?.map { it.nameWithoutExtension }
+                    ?.filter { it.isNotBlank() }
+                    ?.forEach { customNames.add(it) }
+            }
         }
-        val customDir = filesRoot?.let { File(it, "custom_models") }
-        if (customDir?.isDirectory == true) {
-            customDir.listFiles()?.filter { it.isDirectory || it.extension.equals("gguf", true) || it.extension.equals("safetensors", true) }
-                ?.map { it.nameWithoutExtension }?.distinct()?.sorted()?.forEach { customModels.put(it) }
-        }
+
+        val installed = JSONArray().apply { installedNames.sorted().forEach { put(it) } }
+        val customModels = JSONArray().apply { customNames.sorted().forEach { put(it) } }
         return JSONObject().apply {
             put("current", current)
             put("models", installed)
@@ -168,13 +181,24 @@ object ApiServer {
             ?: act?.prefs?.getString("model", "")
             ?: ctx.getSharedPreferences("kroma", Context.MODE_PRIVATE).getString("model", "")
             ?: ""
-        val loraDir = ctx.getExternalFilesDir(null)?.let { File(it, "lora/$model") }
-        val arr = JSONArray()
-        if (loraDir?.isDirectory == true) {
-            loraDir.listFiles()?.sortedBy { it.name.lowercase() }?.forEach { f ->
-                val name = if (f.isDirectory) f.name else f.nameWithoutExtension
-                if (name.isNotBlank()) arr.put(JSONObject().put("name", name).put("is_dir", f.isDirectory))
+        val loraMap = linkedMapOf<String, Boolean>()
+        if (model.isNotBlank()) {
+            storageRoots(ctx).forEach { root ->
+                val loraDir = File(root, "lora/$model")
+                if (loraDir.isDirectory) {
+                    loraDir.listFiles()?.forEach { f ->
+                        val name = if (f.isDirectory) f.name else f.nameWithoutExtension
+                        if (name.isNotBlank()) {
+                            val prev = loraMap[name]
+                            loraMap[name] = (prev == true) || f.isDirectory
+                        }
+                    }
+                }
             }
+        }
+        val arr = JSONArray()
+        loraMap.entries.sortedBy { it.key.lowercase() }.forEach { (name, isDir) ->
+            arr.put(JSONObject().put("name", name).put("is_dir", isDir))
         }
         return JSONObject().apply {
             put("model", model)

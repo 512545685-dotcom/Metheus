@@ -10,6 +10,7 @@ import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.InputStream
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -20,7 +21,10 @@ import java.util.concurrent.TimeUnit
 
 object ApiServer {
     const val DEFAULT_PORT = 8081
-    private val NON_MODEL_DIRS = setOf("lora", "custom_models", "onnx", "tok", "sam", "krea_bundle", "anima_bundle")
+    private val NON_MODEL_DIRS = setOf(
+        "lora", "custom", "custom_models", "onnx", "tok", "sam",
+        "krea_bundle", "anima_bundle", "moss_bundle", "plamo", "tags"
+    )
     private var server: ServerSocket? = null
     private var runner: Thread? = null
 
@@ -56,7 +60,10 @@ object ApiServer {
                     if (running) Logs.add("api: accept loop ended (${e.message}) — API 已停止接收，重启 App 恢复")
                     break
                 }
-                Thread { runCatching { handle(ctx, s) }.onFailure { Logs.add("api: handler error: ${it.message}") } }.apply { isDaemon = true }.start()
+                Thread {
+                    runCatching { handle(ctx, s) }
+                        .onFailure { Logs.add("api: handler error: ${it.message}") }
+                }.apply { isDaemon = true }.start()
             }
         }.apply { isDaemon = true; start() }
         Logs.add("api: listening on ${if (lan) "0.0.0.0" else "127.0.0.1"}:$port")
@@ -97,7 +104,9 @@ object ApiServer {
             while (true) {
                 val h = readLine(input) ?: break
                 if (h.isEmpty()) break
-                if (h.startsWith("Content-Length:", ignoreCase = true)) contentLength = h.substringAfter(':').trim().toIntOrNull() ?: 0
+                if (h.startsWith("Content-Length:", ignoreCase = true)) {
+                    contentLength = h.substringAfter(':').trim().toIntOrNull() ?: 0
+                }
             }
             val body = if (contentLength > 0) readN(input, contentLength) else ByteArray(0)
             when {
@@ -106,17 +115,28 @@ object ApiServer {
                 method == "GET" && path == "/models" -> sendJson(out, modelsJson(ctx))
                 method == "GET" && path == "/loras" -> sendJson(out, lorasJson(ctx, query["model"]))
                 method == "OPTIONS" -> {
-                    out.write("HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: *\r\nAccess-Control-Allow-Methods: GET,POST,OPTIONS\r\nContent-Length: 0\r\n\r\n".toByteArray())
+                    out.write(
+                        ("HTTP/1.1 204 No Content\r\n" +
+                            "Access-Control-Allow-Origin: *\r\n" +
+                            "Access-Control-Allow-Headers: *\r\n" +
+                            "Access-Control-Allow-Methods: GET,POST,OPTIONS\r\n" +
+                            "Content-Length: 0\r\n\r\n").toByteArray()
+                    )
                     out.flush()
                 }
                 method == "GET" && path == "/last.png" -> {
                     val f = lastFile
                     if (f != null && f.isFile) {
-                        val b = f.readBytes()
-                        out.write(("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n").toByteArray())
-                        out.write(b); out.flush()
+                        val len = f.length()
+                        out.write(
+                            ("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\n" +
+                                "Content-Length: $len\r\nConnection: close\r\n\r\n").toByteArray()
+                        )
+                        FileInputStream(f).use { fis -> fis.copyTo(out) }
+                        out.flush()
                     } else {
-                        out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".toByteArray()); out.flush()
+                        out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".toByteArray())
+                        out.flush()
                     }
                 }
                 method == "POST" && path == "/generate" -> {
@@ -124,7 +144,11 @@ object ApiServer {
                     generate(ctx, out, body)
                 }
                 else -> {
-                    out.write("HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 22\r\n\r\n{\"error\":\"not found\"}".toByteArray())
+                    out.write(
+                        ("HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\n" +
+                            "Access-Control-Allow-Origin: *\r\nContent-Length: 22\r\n\r\n" +
+                            "{\"error\":\"not found\"}").toByteArray()
+                    )
                     out.flush()
                 }
             }
@@ -161,19 +185,29 @@ object ApiServer {
 
     private fun modelsJson(ctx: Context): String {
         val act = MainActivity.instance
-        val current = act?.prefs?.getString("model", "") ?: ctx.getSharedPreferences("kroma", Context.MODE_PRIVATE).getString("model", "") ?: ""
+        val current = act?.prefs?.getString("model", "")
+            ?: ctx.getSharedPreferences("kroma", Context.MODE_PRIVATE).getString("model", "")
+            ?: ""
         val installedNames = linkedSetOf<String>()
         val customNames = linkedSetOf<String>()
 
         storageRoots(ctx).forEach { filesRoot ->
             filesRoot.listFiles()?.filter { it.isDirectory }?.map { it.name }?.forEach { name ->
-                if (name !in NON_MODEL_DIRS && !name.endsWith("_bundle")) installedNames.add(name)
+                if (!name.startsWith(".") && name !in NON_MODEL_DIRS && !name.endsWith("_bundle")) {
+                    installedNames.add(name)
+                }
             }
-            val customDir = File(filesRoot, "custom_models")
+            val customDir = File(filesRoot, "custom")
             if (customDir.isDirectory) {
                 customDir.listFiles()
-                    ?.filter { it.isDirectory || it.extension.equals("gguf", true) || it.extension.equals("safetensors", true) }
-                    ?.map { it.nameWithoutExtension }
+                    ?.filter {
+                        !it.name.startsWith(".") && (
+                            it.isDirectory ||
+                                it.extension.equals("gguf", true) ||
+                                it.extension.equals("safetensors", true)
+                            )
+                    }
+                    ?.map { if (it.isDirectory) it.name else it.nameWithoutExtension }
                     ?.filter { it.isNotBlank() }
                     ?.forEach { customNames.add(it) }
             }
@@ -200,6 +234,7 @@ object ApiServer {
                 val loraDir = File(filesRoot, "lora/$model")
                 if (loraDir.isDirectory) {
                     loraDir.listFiles()?.forEach { f ->
+                        if (f.name.startsWith(".")) return@forEach
                         val name = if (f.isDirectory) f.name else f.nameWithoutExtension
                         if (name.isNotBlank()) {
                             val prev = loraMap[name]
@@ -223,8 +258,12 @@ object ApiServer {
         var act = MainActivity.instance
         if (act == null) {
             Logs.add("api: no UI instance — relaunching the activity (system recycled it)")
-            runCatching { ctx.startActivity(Intent(ctx, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
-                .onFailure { Logs.add("api: relaunch failed: ${it.message}") }
+            runCatching {
+                ctx.startActivity(
+                    Intent(ctx, HomeActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                )
+            }.onFailure { Logs.add("api: relaunch failed: ${it.message}") }
             val t0 = System.currentTimeMillis()
             while (MainActivity.instance == null && System.currentTimeMillis() - t0 < 6000) Thread.sleep(100)
             act = MainActivity.instance
@@ -235,11 +274,32 @@ object ApiServer {
             }
             Logs.add("api: UI instance back in ${System.currentTimeMillis() - t0} ms")
         }
-        if (act.running || active != null) { Logs.add("api: rejected busy (running=${act.running}, api=${active != null})"); sseError(out, "busy: another generation is running"); return }
-        val reqJson = JSONObject(String(body, Charsets.UTF_8))
-        val job = try { buildJob(act, reqJson) }
-        catch (e: Exception) { Logs.add("api: bad request: ${e.message}"); sseError(out, "bad request: ${e.message}"); return }
-        if (job.prompt.isBlank()) { Logs.add("api: rejected empty prompt"); sseError(out, "empty prompt"); return }
+        if (act.running || active != null) {
+            Logs.add("api: rejected busy (running=${act.running}, api=${active != null})")
+            sseError(out, "busy: another generation is running")
+            return
+        }
+
+        val reqJson = try {
+            JSONObject(String(body, Charsets.UTF_8))
+        } catch (e: Exception) {
+            Logs.add("api: invalid json: ${e.message}")
+            sseError(out, "invalid json: ${e.message}")
+            return
+        }
+
+        val job = try {
+            buildJob(act, reqJson)
+        } catch (e: Exception) {
+            Logs.add("api: bad request: ${e.message}")
+            sseError(out, "bad request: ${e.message}")
+            return
+        }
+        if (job.prompt.isBlank()) {
+            Logs.add("api: rejected empty prompt")
+            sseError(out, "empty prompt")
+            return
+        }
 
         active = job; lastFile = null; lastError = null; doneAt = 0; genInfo = null
         latch = CountDownLatch(1)
@@ -247,7 +307,13 @@ object ApiServer {
         writeHead(out, "text/event-stream; charset=utf-8")
         sse(out, """{"type":"progress","step":0,"total_steps":${job.steps},"percent":0}""")
         out.flush()
-        act.runOnUiThread { act.generate(listOf(job)) }
+        act.runOnUiThread {
+            runCatching { act.generate(listOf(job)) }
+                .onFailure { e ->
+                    Logs.add("api: ui generate threw: ${e.message}")
+                    finish(false, e.message ?: "ui generate failed")
+                }
+        }
         Logs.add("api: job started (model=${job.model}, ${job.w}×${job.h}, ${job.steps} steps, loras=${job.loras.size})")
 
         val deadline = System.currentTimeMillis() + 30 * 60 * 1000L
@@ -256,48 +322,71 @@ object ApiServer {
             val total = act.stepsNow.coerceAtLeast(job.steps)
             val step = act.stepNow.coerceAtLeast(0)
             val pct = if (total > 0) (step * 100 / total).coerceIn(0, 99) else 0
-            runCatching { sse(out, """{"type":"progress","step":$step,"total_steps":$total,"percent":$pct}"""); out.flush() }
+            runCatching {
+                sse(out, """{"type":"progress","step":$step,"total_steps":$total,"percent":$pct}""")
+                out.flush()
+            }
         }
         if (latch?.count == 1L) {
             Logs.add("api: generation timed out")
-            runCatching { sse(out, """{"type":"error","message":"timeout after 30 minutes"}"""); out.flush() }
+            runCatching {
+                sse(out, """{"type":"error","message":"timeout after 30 minutes"}""")
+                out.flush()
+            }
             active = null
             return
         }
         val f = lastFile
         if (f != null && f.isFile) {
             val jpeg = job.format == "jpeg"
-            val bmp = android.graphics.BitmapFactory.decodeFile(f.path)
-            if (bmp != null) {
-                val bw = bmp.width; val bh = bmp.height
-                val imgFmt = if (jpeg) ",\"img\":\"jpeg\"" else ""
-                val b64 = if (jpeg) {
-                    val bo = java.io.ByteArrayOutputStream()
-                    bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, bo)
-                    bmp.recycle()
-                    Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP)
-                } else {
-                    val px = IntArray(bw * bh)
-                    bmp.getPixels(px, 0, bw, 0, 0, bw, bh)
-                    val rgb = ByteArray(bw * bh * 3)
-                    var o = 0
-                    for (c in px) { rgb[o++] = (c shr 16).toByte(); rgb[o++] = (c shr 8).toByte(); rgb[o++] = c.toByte() }
-                    bmp.recycle()
-                    Base64.encodeToString(rgb, Base64.NO_WRAP)
-                }
-                val tGen = if (doneAt > 0) doneAt - t0 else System.currentTimeMillis() - t0
-                val stages = genInfo?.let { g -> runCatching { JSONObject(g) }.getOrNull() }?.let { g ->
-                    buildString {
-                        g.optDouble("seconds", -1.0).takeIf { it >= 0 }?.let { append(",\"app_seconds\":$it") }
-                        g.optDouble("text_encoder_s", -1.0).takeIf { it >= 0 }?.let { append(",\"text_encoder_s\":$it") }
-                        g.optDouble("refiner_s", -1.0).takeIf { it >= 0 }?.let { append(",\"refiner_s\":$it") }
-                        g.optDouble("dit_s", -1.0).takeIf { it >= 0 }?.let { append(",\"dit_s\":$it") }
-                        g.optDouble("vae_s", -1.0).takeIf { it >= 0 }?.let { append(",\"vae_s\":$it") }
-                        g.optInt("prompt_tokens", 0).takeIf { it > 0 }?.let { append(",\"prompt_tokens\":$it") }
+            try {
+                val bmp = android.graphics.BitmapFactory.decodeFile(f.path)
+                if (bmp != null) {
+                    val bw: Int
+                    val bh: Int
+                    val b64: String
+                    try {
+                        bw = bmp.width
+                        bh = bmp.height
+                        b64 = if (jpeg) {
+                            val bo = java.io.ByteArrayOutputStream()
+                            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, bo)
+                            Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP)
+                        } else {
+                            val px = IntArray(bw * bh)
+                            bmp.getPixels(px, 0, bw, 0, 0, bw, bh)
+                            val rgb = ByteArray(bw * bh * 3)
+                            var o = 0
+                            for (c in px) {
+                                rgb[o++] = (c shr 16).toByte()
+                                rgb[o++] = (c shr 8).toByte()
+                                rgb[o++] = c.toByte()
+                            }
+                            Base64.encodeToString(rgb, Base64.NO_WRAP)
+                        }
+                    } finally {
+                        bmp.recycle()
                     }
-                } ?: ""
-                sse(out, """{"type":"complete","image":"$b64","width":$bw,"height":$bh,"seed":${job.seed ?: 0},"generation_time_ms":$tGen$imgFmt$stages}""")
-            } else sse(out, """{"type":"error","message":"could not decode the picture"}""")
+                    val imgFmt = if (jpeg) ",\"img\":\"jpeg\"" else ""
+                    val tGen = if (doneAt > 0) doneAt - t0 else System.currentTimeMillis() - t0
+                    val stages = genInfo?.let { g -> runCatching { JSONObject(g) }.getOrNull() }?.let { g ->
+                        buildString {
+                            g.optDouble("seconds", -1.0).takeIf { it >= 0 }?.let { append(",\"app_seconds\":$it") }
+                            g.optDouble("text_encoder_s", -1.0).takeIf { it >= 0 }?.let { append(",\"text_encoder_s\":$it") }
+                            g.optDouble("refiner_s", -1.0).takeIf { it >= 0 }?.let { append(",\"refiner_s\":$it") }
+                            g.optDouble("dit_s", -1.0).takeIf { it >= 0 }?.let { append(",\"dit_s\":$it") }
+                            g.optDouble("vae_s", -1.0).takeIf { it >= 0 }?.let { append(",\"vae_s\":$it") }
+                            g.optInt("prompt_tokens", 0).takeIf { it > 0 }?.let { append(",\"prompt_tokens\":$it") }
+                        }
+                    } ?: ""
+                    sse(out, """{"type":"complete","image":"$b64","width":$bw,"height":$bh,"seed":${job.seed ?: 0},"generation_time_ms":$tGen$imgFmt$stages}""")
+                } else {
+                    sse(out, """{"type":"error","message":"could not decode the picture"}""")
+                }
+            } catch (e: OutOfMemoryError) {
+                Logs.add("api: OOM encoding result image: ${e.message}")
+                sse(out, """{"type":"error","message":"out of memory encoding image"}""")
+            }
         } else {
             sse(out, """{"type":"error","message":"${(lastError ?: "no picture").replace("\"", "'")}"}""")
         }
@@ -335,7 +424,14 @@ object ApiServer {
             else (0 until reqLoras.length()).mapNotNull { i ->
                 when (val o = reqLoras.opt(i)) {
                     is String -> o.takeIf { it.isNotBlank() }?.let { it to 100 }
-                    is JSONObject -> o.optString("name", "").takeIf { it.isNotEmpty() }?.let { it to o.optInt("pct", 100) }
+                    is JSONObject -> o.optString("name", "").takeIf { it.isNotEmpty() }?.let {
+                        val pct = when {
+                            o.has("pct") && !o.isNull("pct") -> o.optInt("pct", 100)
+                            o.has("weight") && !o.isNull("weight") -> Math.round(o.optDouble("weight", 1.0) * 100.0).toInt()
+                            else -> 100
+                        }
+                        it to pct
+                    }
                     else -> null
                 }
             }
@@ -345,12 +441,18 @@ object ApiServer {
 
         val reqSampler = req.optString("sampler", "").trim().takeIf { it.isNotEmpty() }
         val reqSched = req.optString("scheduler", "").trim().takeIf { it.isNotEmpty() }
-        if (customModel.isNotEmpty()) {
-            Logs.add("api: custom_model=$customModel requested (base model=$model)")
+        if (req.has("custom_model")) {
+            val kind = Advanced.kindOf(model)
+            runCatching { Advanced.setCustom(kind, customModel) }
+                .onSuccess { Logs.add("api: setCustom($kind, '$customModel')") }
+                .onFailure { Logs.add("api: setCustom failed: ${it.message}") }
         }
         val expanded = act.expandPromptFor(model, rawPrompt)
-        return MainActivity.Job(expanded, steps, seed, w, h, model, loras, raw = rawPrompt,
-            format = req.optString("format", "rgb").trim().lowercase(), sampler = reqSampler, scheduler = reqSched)
+        return MainActivity.Job(
+            expanded, steps, seed, w, h, model, loras, raw = rawPrompt,
+            format = req.optString("format", "rgb").trim().lowercase(),
+            sampler = reqSampler, scheduler = reqSched
+        )
     }
 
     private fun aspectSize(act: MainActivity, model: String, ar: String): Pair<Int, Int> {

@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit
 
 object ApiServer {
     const val DEFAULT_PORT = 8081
+    private val NON_MODEL_DIRS = setOf("lora", "custom_models", "onnx", "tok", "sam", "krea_bundle", "anima_bundle")
     private var server: ServerSocket? = null
     private var runner: Thread? = null
 
@@ -166,7 +167,7 @@ object ApiServer {
 
         storageRoots(ctx).forEach { filesRoot ->
             filesRoot.listFiles()?.filter { it.isDirectory }?.map { it.name }?.forEach { name ->
-                if (name != "lora" && name != "custom_models") installedNames.add(name)
+                if (name !in NON_MODEL_DIRS && !name.endsWith("_bundle")) installedNames.add(name)
             }
             val customDir = File(filesRoot, "custom_models")
             if (customDir.isDirectory) {
@@ -344,12 +345,11 @@ object ApiServer {
 
         val reqSampler = req.optString("sampler", "").trim().takeIf { it.isNotEmpty() }
         val reqSched = req.optString("scheduler", "").trim().takeIf { it.isNotEmpty() }
-        val raw = if (customModel.isNotEmpty()) rawPrompt else rawPrompt
         if (customModel.isNotEmpty()) {
             Logs.add("api: custom_model=$customModel requested (base model=$model)")
         }
-        val expanded = act.expandPromptFor(model, raw)
-        return MainActivity.Job(expanded, steps, seed, w, h, model, loras, raw = raw,
+        val expanded = act.expandPromptFor(model, rawPrompt)
+        return MainActivity.Job(expanded, steps, seed, w, h, model, loras, raw = rawPrompt,
             format = req.optString("format", "rgb").trim().lowercase(), sampler = reqSampler, scheduler = reqSched)
     }
 

@@ -1,5 +1,16 @@
 # Changes in this fork
 
+## 0.13.2-hex.44（追加上游 0.13.2，选择性同步）
+
+- **SDXL INT8**：3.0GB（原 5.1）更快，8 Gen 3 / 8 Gen 4 / 7 Gen 4 试用解禁；manifest 的 sdxl~xi8 别名兼容旧版
+- **FLUX.2 Klein**：扩展设置可调采样器/调度器/Shift（自带 klein 调度按图幅自适应、Shift 滑杆在自带调度时禁用）；**CFG 与负面提示词对内置模型生效**
+- **自带 VAE**：MOSS-Image / FLUX.2 Klein 可用导入的 FLUX.2 VAE（.safetensors 手机端转换；LoRA 窗口选择行、导入自动识别、存储页管理、解码失败自动回退自带）
+- **修换模型后卡最后一步**：SDXL/Z-Image 紧接其它模型出图时 DSP 会话与烘焙权重清理
+- **模型列表新版本提示**（manifest app 段，点按跳发布页）
+- **Adaln 并发锁**（配 hex.43-tst 的流式解码：多 rank LoRA 并行不再双倍持有权重）
+- 分界线：跳过上游提示词模板（本地 PromptTemplates 已有且更细）与翻译词汇表（翻译模块不同步）
+- 版本号自本版正常推进：功能同步 → 0.13.2-hex.44；bug 修复 → hex.4x-tst
+
 ## v0.13.1-hex.42
 
 - **同步上游 v0.13.1**（fc1cd7e：8 文件 +79/-55）：Krea 2 大缓冲移出应用堆（长提示词/多 LoRA/大图不再 OOM 闪退）；Mage-Flow 在 INT8-only 芯片（8s Gen 3/4）出白线花图的修复；改文本的 Krea LoRA 全部上 NPU 计算（长提示词+多个此类 LoRA 的准备时间大减）。

@@ -1456,7 +1456,7 @@ open class MainActivity : Activity() {
         nextKind = "main"; show(column(*listOfNotNull(
             line(LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                     addView(ImageView(this@MainActivity).apply { setImageDrawable(packageManager.getApplicationIcon(packageName)) }, LinearLayout.LayoutParams(px(34), px(34)).apply { marginEnd = px(10) })
-                    val title = text("Metheus-Qing", 20f, true); addView(title)
+                    val title = text("云山谣", 20f, true); addView(title)
                     // the advanced mode's badge beside the name, as long as the mode is on: its plate stands on the name's baseline
                     // (the row centres its children, which left the badge floating above the letters)
                     if (Advanced.on) Advanced.Badge(this@MainActivity).let { b ->

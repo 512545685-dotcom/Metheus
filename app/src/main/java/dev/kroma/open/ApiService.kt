@@ -25,7 +25,7 @@ class ApiService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = Notification.Builder(this, CH)
             .setSmallIcon(android.R.drawable.ic_menu_gallery)
-            .setContentTitle("Metheus-Qing API")
+            .setContentTitle("云山谣 API")
             .setContentText((if (ApiServer.lan) "0.0.0.0" else "127.0.0.1") + ":${ApiServer.port}")
             .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open).build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)

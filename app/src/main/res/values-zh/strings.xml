@@ -10,13 +10,13 @@
     <string name="terms_english_only">"以下条款仅以英文显示。"</string>
     <string name="read_the_full_license_and">"查看完整的许可与声明"</string>
     <string name="this_app">"本应用"</string>
-    <string name="kroma_is_free_software_under">"Metheus-Qing 是依据 GNU 通用公共许可证第 3 版发布的自由软件。"</string>
+    <string name="kroma_is_free_software_under">"云山谣 是依据 GNU 通用公共许可证第 3 版发布的自由软件。"</string>
     <string name="models_and_components">"模型与组件"</string>
     <string name="krea_2_model_license">"Krea 2 模型许可"</string>
     <string name="krea_ai_s_license_for">"Krea.ai 针对 Krea 2 模型的许可。它适用于模型，不适用于本应用的源代码。"</string>
     <string name="anima_model_license">"Anima 模型许可"</string>
     <string name="circlestone_labs_license_for_the">"CircleStone Labs 针对 Anima 模型的许可。它适用于模型，不适用于本应用的源代码。"</string>
-    <string name="this_phone_s_chip_is">"不支持本机的芯片 %1$s。Metheus-Qing 可在带 Hexagon v73、v75、v79 或 v81 NPU 的骁龙芯片上运行：8 Gen 2、8s Gen 3、7+ Gen 3、7 Gen 4（v73），8 Gen 3（v75），8 Elite（v79），8 Elite Gen 5、8 Gen 5（v81）。引擎针对每一代 NPU 分别构建。"</string>
+    <string name="this_phone_s_chip_is">"不支持本机的芯片 %1$s。云山谣 可在带 Hexagon v73、v75、v79 或 v81 NPU 的骁龙芯片上运行：8 Gen 2、8s Gen 3、7+ Gen 3、7 Gen 4（v73），8 Gen 3（v75），8 Elite（v79），8 Elite Gen 5、8 Gen 5（v81）。引擎针对每一代 NPU 分别构建。"</string>
     <string name="send_the_log">"发送日志"</string>
     <string name="download_on_wi_fi_only">"仅在 Wi-Fi 下下载"</string>
     <string name="free_storage">"可用空间 %1$s"</string>
@@ -50,7 +50,7 @@
     <string name="paused_press_again_to_resume">"已暂停。再按一次从中断处继续。"</string>
     <string name="models">"模型管理"</string>
     <string name="beta">"  ·  测试版"</string>
-    <string name="kroma_downloads_the_unquantized_fp16">"Metheus-Qing 下载模型。中断后可续传，每个文件都会校验。"</string>
+    <string name="kroma_downloads_the_unquantized_fp16">"云山谣 下载模型。中断后可续传，每个文件都会校验。"</string>
     <string name="back">"返回"</string>
     <string name="describe_the_picture_in_english">"请用英文描述图片，或翻译后输入"</string>
     <string name="length">"长度 %1$s / %2$s"</string>
@@ -95,7 +95,7 @@
     <string name="turn_on">"开启"</string>
     <string name="preparing">"准备中…"</string>
     <string name="progress">"进度"</string>
-    <string name="kroma_is_working">"Metheus-Qing 正在运行"</string>
+    <string name="kroma_is_working">"云山谣 正在运行"</string>
     <string name="prompt_too_long_only_the">"提示词过长：%2$s 个词元中只使用前 %1$s 个"</string>
     <string name="prompt_refused_nreason_it_combines">"提示词已被拒绝。\n原因：其中同时包含未成年人与性内容。政策禁止任何涉及未成年人的性内容，没有例外。\n"</string>
     <string name="ratio_not_available">"%1$s 不支持此宽高比。"</string>
@@ -104,7 +104,7 @@
     <string name="saved_to_gallery">"已将 %1$s 张图片保存到 Pictures/Kroma。"</string>
     <string name="not_saved_yet">"尚未保存，按“保存”即可保留。"</string>
     <string name="picture_s_ready">"%1$s 张图片已完成"</string>
-    <string name="uninstall_deletes_models">"模型保存在应用内部。卸载 Metheus-Qing 时模型也会一并删除。"</string>
+    <string name="uninstall_deletes_models">"模型保存在应用内部。卸载 云山谣 时模型也会一并删除。"</string>
     <string name="free_memory">"可用内存 %1$s"</string>
     <string name="close_other_apps">"关闭其他应用"</string>
     <string name="memory_freed">"可用内存 %1$s → %2$s"</string>
@@ -186,11 +186,11 @@
     <string name="this_picture_is_the_reference_now">"此图已设为参考：写下要改的内容"</string>
     <string name="this_picture_is_the_start_image">"此图已设为起始图（图生图）"</string>
     <string name="battery">"电池"</string>
-    <string name="no_kroma_settings_in_that_picture">"该图片中没有 Metheus-Qing 设置（在别处生成，或编辑后重新保存过）。"</string>
+    <string name="no_kroma_settings_in_that_picture">"该图片中没有 云山谣 设置（在别处生成，或编辑后重新保存过）。"</string>
     <string name="sdxl_1_0_license_creativeml_open">"SDXL 1.0 许可（CreativeML Open RAIL++-M）"</string>
     <string name="flux_2_klein_9b_license_flux">"FLUX.2 [klein] 9B 许可（FLUX Non-Commercial License）"</string>
     <string name="plamo_community_license_translation">"PLaMo 社区许可（翻译）"</string>
-    <string name="s_has_a_hexagon_npu_but" formatted="false">"%s 带有 Hexagon NPU，但比同代的 8 Gen 2 小（高速内存更少，矩阵单元可能未开启 fp16）。Metheus-Qing 引擎可能暂时无法在此芯片上运行。发送日志可以准确了解这颗芯片的情况，支持它需要这些信息。"</string>
+    <string name="s_has_a_hexagon_npu_but" formatted="false">"%s 带有 Hexagon NPU，但比同代的 8 Gen 2 小（高速内存更少，矩阵单元可能未开启 fp16）。云山谣 引擎可能暂时无法在此芯片上运行。发送日志可以准确了解这颗芯片的情况，支持它需要这些信息。"</string>
     <string name="ui_preview_debug_build_nothing_is">"UI 预览（调试版，不会生成图片）"</string>
     <string name="include_the_built_in_model_untick">"包含内置模型（只用自己导入的微调模型时取消）"</string>
     <string name="q8_about_half_the_size_close">"Q8（约一半大小，接近 FP16）"</string>
@@ -349,7 +349,7 @@
     <string name="basis_krea_2_community_license_4">"依据：Krea 2 Community License 第 4.2 条及 Krea 使用政策。全文：设置 → 许可与声明。"</string>
     <string name="basis_the_law_and_the_circlestone">"依据：法律，以及禁止儿童性虐待内容的 CircleStone Non-Commercial License 第 4(a)(iv) 条。全文：设置 → 许可与声明。"</string>
     <string name="basis_the_law_child_sexual_abuse">"依据：法律（儿童性虐待内容）"</string>
-    <string name="basis_kroma_s_own_age_setting">"依据：并非模型许可，而是 Metheus-Qing 自身的年龄设置。成年人在设置中开启后，成人内容将直接显示。"</string>
+    <string name="basis_kroma_s_own_age_setting">"依据：并非模型许可，而是 云山谣 自身的年龄设置。成年人在设置中开启后，成人内容将直接显示。"</string>
     <string name="picture_discarded_minor">"图片已丢弃。\n原因：判别模型将其判定为成人内容（得分 %1$.2f），且提示词中有指代未成年人的表达。使用政策禁止涉及未成年人的性内容。\n"</string>
     <string name="picture_blurred_adult">"图片已模糊显示且未保存。\n原因：判别模型将其判定为成人内容（得分 %1$.2f，阈值 %2$.2f）。"</string>
     <string name="adult_setting_can_turn_off">"成人内容本身并未被禁止，成年人可在设置中关闭此限制。"</string>
@@ -426,7 +426,7 @@
     <string name="up_to_3_references_remove_one">"参考图最多 3 张：点图上的 ✕ 可移除"</string>
     <string name="remove_this_reference">"移除此参考图"</string>
     <string name="opt_battery_free">"在后台持续运行（无电池限制）"</string>
-    <string name="battery_free_ask">"部分手机为了省电会停止后台应用，导致批量生成或长时间下载中断。允许 Metheus-Qing 不受电池限制运行吗？"</string>
+    <string name="battery_free_ask">"部分手机为了省电会停止后台应用，导致批量生成或长时间下载中断。允许 云山谣 不受电池限制运行吗？"</string>
     <string name="edit_whole">"完整结果"</string>
     <string name="edit_changed_only">"只合成改动部分"</string>
     <string name="point_select">"点选"</string>
@@ -451,8 +451,8 @@
     <string name="saved_to_app_album">"已将 %1$s 张图片保存到应用相册。"</string>
     <string name="album_delete_private">"从应用相册删除 %1$d 张图片？无法恢复。"</string>
     <string name="album_private">"相册不在手机图库中显示"</string>
-    <string name="album_private_note">"保存的图片只留在 Metheus-Qing 内，不进入手机相册。卸载 Metheus-Qing 会一起删除，想保留的请用分享导出。"</string>
-    <string name="album_move_in">"把相册里已有的 %1$d 张 Metheus-Qing 图片移到应用相册？从相册删除前系统会再确认一次。"</string>
+    <string name="album_private_note">"保存的图片只留在 云山谣 内，不进入手机相册。卸载 云山谣 会一起删除，想保留的请用分享导出。"</string>
+    <string name="album_move_in">"把相册里已有的 %1$d 张 云山谣 图片移到应用相册？从相册删除前系统会再确认一次。"</string>
     <string name="album_move">"移动"</string>
     <string name="trash_desc">"删除图片"</string>
     <string name="trash_ask_title">"删除这张图片？"</string>
@@ -467,13 +467,13 @@
     <string name="album_move_back">"移回"</string>
     <string name="album_keep_in_app">"保留在应用中"</string>
     <string name="album_old_title">"导入以前的图片？"</string>
-    <string name="album_old_msg">"本次安装之前 Metheus-Qing 保存的图片（图库中的 Pictures/%1$s）不会显示在相册中：应用不申请照片权限，只能看到本次安装保存的图片。在下一个界面只允许该文件夹，它们就会全部显示在这里。应用不会查看其他文件夹。"</string>
+    <string name="album_old_msg">"本次安装之前 云山谣 保存的图片（图库中的 Pictures/%1$s）不会显示在相册中：应用不申请照片权限，只能看到本次安装保存的图片。在下一个界面只允许该文件夹，它们就会全部显示在这里。应用不会查看其他文件夹。"</string>
     <string name="album_old_load">"导入"</string>
     <string name="album_old_skip">"不导入"</string>
     <string name="album_old_button">"导入以前的图片"</string>
     <string name="int8_from_low_bit">"INT8 · 更快，约为文件的两倍大小，画质与文件相同"</string>
     <string name="album_select_all">"全选"</string>
-    <string name="album_move_in2">"将图库中的 %1$d 张 Metheus-Qing 图片移到应用相册？它们会从图库删除（系统会询问一次，拒绝则不做任何更改）。以后关闭此设置可以移回图库。"</string>
+    <string name="album_move_in2">"将图库中的 %1$d 张 云山谣 图片移到应用相册？它们会从图库删除（系统会询问一次，拒绝则不做任何更改）。以后关闭此设置可以移回图库。"</string>
     <string name="album_not_now">"以后再说"</string>
     <string name="trash_saved_goes">"保存到图库或相册的副本也会一并删除。"</string>
     <string name="start_image_add">"+ 添加起始图片 (img2img)"</string>

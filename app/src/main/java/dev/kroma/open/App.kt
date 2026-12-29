@@ -212,7 +212,7 @@ object Logs {
         val fs = StatFs(root.absolutePath)
         val ver = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName
         val head = buildString {
-            appendLine("Metheus-Qing $ver")
+            appendLine("云山谣 $ver")
             appendLine("device ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             appendLine("soc ${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL} · chip set ${Chip.detect()?.tag ?: "unsupported"}")
             appendLine("ram ${mi.totalMem / (1 shl 20)}MB total, ${mi.availMem / (1 shl 20)}MB free")

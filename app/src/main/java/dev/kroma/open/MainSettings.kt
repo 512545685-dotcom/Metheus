@@ -417,7 +417,7 @@ internal fun MainActivity.settings() {
     // the app's version small and grey beside the title, to quote in a report (on the same baseline as "Settings")
     val title = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL
         addView(text(tr(R.string.settings), 20f, true))
-        addView(note("Metheus-Qing ${BuildConfig.VERSION_NAME}", 12f).apply { setPadding((8 * resources.displayMetrics.density).toInt(), 0, 0, 0) }) }
+        addView(note("云山谣 ${BuildConfig.VERSION_NAME}", 12f).apply { setPadding((8 * resources.displayMetrics.density).toInt(), 0, 0, 0) }) }
     dlg = AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(column(title, box).apply { setBackgroundColor(BG) }) }).setPositiveButton("OK", null).show()
     // the system's grey strip under the buttons in the app's own colour
     dlg?.window?.setBackgroundDrawable(round(BG, 20))
@@ -625,7 +625,7 @@ internal fun MainActivity.bugReport() {
     val f = Logs.report(this, models.root)
     val uri = FileProvider.getUriForFile(this, "$packageName.share", f)
     startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri)
-        .putExtra(Intent.EXTRA_SUBJECT, "Metheus-Qing log").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), tr(R.string.send_the_log)))
+        .putExtra(Intent.EXTRA_SUBJECT, "云山谣 log").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), tr(R.string.send_the_log)))
 }
 
 /** a sampler's name on screen */
@@ -744,7 +744,7 @@ fun MainActivity.downloadClipModel() {
             try {
                 val c = (URL(u).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 30000; readTimeout = 120000; instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "Metheus-Qing"); if (have > 0) setRequestProperty("Range", "bytes=$have-")
+                    setRequestProperty("User-Agent", "云山谣"); if (have > 0) setRequestProperty("Range", "bytes=$have-")
                 }
                 if (c.responseCode !in 200..299) continue
                 val append = c.responseCode == 206 && have > 0

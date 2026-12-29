@@ -10,13 +10,13 @@
     <string name="terms_english_only">"아래 조항은 영어로만 표시됩니다."</string>
     <string name="read_the_full_license_and">"라이선스·고지 전문 보기"</string>
     <string name="this_app">"이 앱"</string>
-    <string name="kroma_is_free_software_under">"Metheus-Qing는 GNU General Public License v3에 따라 배포되는 자유 소프트웨어입니다."</string>
+    <string name="kroma_is_free_software_under">"云山谣는 GNU General Public License v3에 따라 배포되는 자유 소프트웨어입니다."</string>
     <string name="models_and_components">"모델과 구성 요소"</string>
     <string name="krea_2_model_license">"Krea 2 모델 라이선스"</string>
     <string name="krea_ai_s_license_for">"Krea.ai가 정한 Krea 2 모델 라이선스입니다. 이 앱의 소스 코드가 아니라 모델에 적용됩니다."</string>
     <string name="anima_model_license">"Anima 모델 라이선스"</string>
     <string name="circlestone_labs_license_for_the">"CircleStone Labs가 정한 Anima 모델 라이선스입니다. 이 앱의 소스 코드가 아니라 모델에 적용됩니다."</string>
-    <string name="this_phone_s_chip_is">"이 폰의 칩(%1$s)은 지원하지 않습니다. Metheus-Qing는 Hexagon v73·v75·v79·v81 NPU가 들어간 Snapdragon에서 동작하며, 8 Gen 2·8s Gen 3·7+ Gen 3·7 Gen 4(v73), 8 Gen 3(v75), 8 Elite(v79), 8 Elite Gen 5·8 Gen 5(v81)가 해당됩니다. 엔진은 NPU 세대마다 따로 빌드합니다."</string>
+    <string name="this_phone_s_chip_is">"이 폰의 칩(%1$s)은 지원하지 않습니다. 云山谣는 Hexagon v73·v75·v79·v81 NPU가 들어간 Snapdragon에서 동작하며, 8 Gen 2·8s Gen 3·7+ Gen 3·7 Gen 4(v73), 8 Gen 3(v75), 8 Elite(v79), 8 Elite Gen 5·8 Gen 5(v81)가 해당됩니다. 엔진은 NPU 세대마다 따로 빌드합니다."</string>
     <string name="send_the_log">"로그 보내기"</string>
     <string name="download_on_wi_fi_only">"와이파이에서만 받기"</string>
     <string name="free_storage">"남은 공간 %1$s"</string>
@@ -95,7 +95,7 @@
     <string name="turn_on">"켜기"</string>
     <string name="preparing">"준비 중…"</string>
     <string name="progress">"진행 상황"</string>
-    <string name="kroma_is_working">"Metheus-Qing 작업 중"</string>
+    <string name="kroma_is_working">"云山谣 작업 중"</string>
     <string name="prompt_too_long_only_the">"프롬프트가 길어 %2$s 토큰 중 앞 %1$s 토큰만 씁니다"</string>
     <string name="prompt_refused_nreason_it_combines">"프롬프트가 거부되었습니다.\n사유: 미성년자를 가리키는 표현과 성적 내용이 함께 들어 있습니다. 사용 정책상 미성년자가 등장하는 성적 콘텐츠는 예외 없이 금지됩니다."</string>
     <string name="ratio_not_available">"%1$s에서는 이 비율을 쓸 수 없습니다."</string>
@@ -104,7 +104,7 @@
     <string name="saved_to_gallery">"Pictures/%2$s에 %1$s장 저장했습니다."</string>
     <string name="not_saved_yet">"아직 저장되지 않았습니다. 남기려면 저장을 누르세요."</string>
     <string name="picture_s_ready">"%1$s장 완성"</string>
-    <string name="uninstall_deletes_models">"모델은 앱 안에 저장되며 Metheus-Qing를 삭제하면 모델도 함께 삭제됩니다."</string>
+    <string name="uninstall_deletes_models">"모델은 앱 안에 저장되며 云山谣를 삭제하면 모델도 함께 삭제됩니다."</string>
     <string name="free_memory">"여유 메모리 %1$s"</string>
     <string name="close_other_apps">"다른 앱 정리"</string>
     <string name="memory_freed">"여유 메모리 %1$s → %2$s"</string>
@@ -186,7 +186,7 @@
     <string name="this_picture_is_the_reference_now">"이 이미지를 참조 이미지로 넣었습니다. 바꿀 내용을 입력하세요"</string>
     <string name="this_picture_is_the_start_image">"이 이미지를 시작 이미지로 넣었습니다 (img2img)"</string>
     <string name="battery">"배터리"</string>
-    <string name="no_kroma_settings_in_that_picture">"이 이미지에는 Metheus-Qing 설정 정보가 없습니다. 다른 앱에서 만들었거나 편집한 뒤 다시 저장한 이미지일 수 있습니다."</string>
+    <string name="no_kroma_settings_in_that_picture">"이 이미지에는 云山谣 설정 정보가 없습니다. 다른 앱에서 만들었거나 편집한 뒤 다시 저장한 이미지일 수 있습니다."</string>
     <string name="sdxl_1_0_license_creativeml_open">"SDXL 1.0 라이선스 (CreativeML Open RAIL++-M)"</string>
     <string name="flux_2_klein_9b_license_flux">"FLUX.2 [klein] 9B 라이선스 (FLUX Non-Commercial License)"</string>
     <string name="plamo_community_license_translation">"PLaMo 커뮤니티 라이선스 (번역)"</string>
@@ -349,7 +349,7 @@
     <string name="basis_krea_2_community_license_4">"근거: Krea 2 Community License §4.2와 Krea 사용 정책. 전문: 설정 → 라이선스·고지."</string>
     <string name="basis_the_law_and_the_circlestone">"근거: 법, 그리고 아동 성착취물을 금지하는 CircleStone Non-Commercial License §4(a)(iv). 전문: 설정 → 라이선스·고지."</string>
     <string name="basis_the_law_child_sexual_abuse">"근거: 법 (미성년자 성인물)"</string>
-    <string name="basis_kroma_s_own_age_setting">"근거: 모델 라이선스가 아니라 Metheus-Qing 자체의 연령 설정입니다. 성인이 설정에서 켜면 성인물이 그대로 표시됩니다."</string>
+    <string name="basis_kroma_s_own_age_setting">"근거: 모델 라이선스가 아니라 云山谣 자체의 연령 설정입니다. 성인이 설정에서 켜면 성인물이 그대로 표시됩니다."</string>
     <string name="picture_discarded_minor">"이미지가 폐기되었습니다.\n사유: 판별 모델이 성인물로 분류했고(점수 %1$.2f), 프롬프트에 미성년자를 가리키는 표현이 있습니다. 사용 정책상 미성년자가 등장하는 성적 콘텐츠는 금지됩니다.\n"</string>
     <string name="picture_blurred_adult">"이미지를 흐리게 표시하고 저장하지 않았습니다.\n사유: 판별 모델이 성인물로 분류했습니다(점수 %1$.2f, 기준 %2$.2f). "</string>
     <string name="adult_setting_can_turn_off">"성인물 자체는 금지 대상이 아니므로 성인은 설정에서 이 제한을 끌 수 있습니다. "</string>
@@ -426,7 +426,7 @@
     <string name="up_to_3_references_remove_one">"참조 이미지는 최대 3장입니다. 빼려면 그림의 ✕를 누르세요"</string>
     <string name="remove_this_reference">"이 참조 이미지 빼기"</string>
     <string name="opt_battery_free">"백그라운드에서도 계속 실행(배터리 제한 없음)"</string>
-    <string name="battery_free_ask">"일부 폰은 배터리를 아끼려고 백그라운드 앱을 멈춰서, 여러 장 생성이나 긴 다운로드가 끊길 수 있습니다. Metheus-Qing를 배터리 제한 없이 실행하도록 허용할까요?"</string>
+    <string name="battery_free_ask">"일부 폰은 배터리를 아끼려고 백그라운드 앱을 멈춰서, 여러 장 생성이나 긴 다운로드가 끊길 수 있습니다. 云山谣를 배터리 제한 없이 실행하도록 허용할까요?"</string>
     <string name="edit_whole">"결과 전체"</string>
     <string name="edit_changed_only">"바뀐 곳만 합성"</string>
     <string name="point_select">"점 눌러 선택"</string>
@@ -451,8 +451,8 @@
     <string name="saved_to_app_album">"앱 앨범에 %1$s장 저장했습니다."</string>
     <string name="album_delete_private">"앱 앨범에서 %1$d장을 지울까요? 되돌릴 수 없습니다."</string>
     <string name="album_private">"앨범을 휴대폰 갤러리에 안 보이게"</string>
-    <string name="album_private_note">"저장한 이미지가 갤러리가 아니라 Metheus-Qing 안에만 남습니다. Metheus-Qing를 지우면 같이 지워지니, 남길 것은 공유로 내보내세요."</string>
-    <string name="album_move_in">"갤러리에 있는 Metheus-Qing 이미지 %1$d장을 앱 앨범으로 옮길까요? 갤러리에서 지우기 전에 시스템이 한 번 더 묻습니다."</string>
+    <string name="album_private_note">"저장한 이미지가 갤러리가 아니라 云山谣 안에만 남습니다. 云山谣를 지우면 같이 지워지니, 남길 것은 공유로 내보내세요."</string>
+    <string name="album_move_in">"갤러리에 있는 云山谣 이미지 %1$d장을 앱 앨범으로 옮길까요? 갤러리에서 지우기 전에 시스템이 한 번 더 묻습니다."</string>
     <string name="album_move">"옮기기"</string>
     <string name="trash_desc">"사진 삭제"</string>
     <string name="trash_ask_title">"이 사진을 삭제할까요?"</string>
@@ -467,13 +467,13 @@
     <string name="album_move_back">"돌려놓기"</string>
     <string name="album_keep_in_app">"앱에 그대로 두기"</string>
     <string name="album_old_title">"이전 사진을 불러올까요?"</string>
-    <string name="album_old_msg">"이번 설치 전에 Metheus-Qing가 저장한 이미지(갤러리의 Pictures/%1$s)는 앨범에 안 보입니다. 사진 권한을 받지 않아서 이번 설치가 저장한 것만 볼 수 있기 때문입니다. 다음 화면에서 그 폴더 하나만 허용하면 모두 여기에 보입니다. 다른 폴더는 보지 않습니다."</string>
+    <string name="album_old_msg">"이번 설치 전에 云山谣가 저장한 이미지(갤러리의 Pictures/%1$s)는 앨범에 안 보입니다. 사진 권한을 받지 않아서 이번 설치가 저장한 것만 볼 수 있기 때문입니다. 다음 화면에서 그 폴더 하나만 허용하면 모두 여기에 보입니다. 다른 폴더는 보지 않습니다."</string>
     <string name="album_old_load">"불러오기"</string>
     <string name="album_old_skip">"안 함"</string>
     <string name="album_old_button">"이전 사진 불러오기"</string>
     <string name="int8_from_low_bit">"INT8 · 더 빠름, 파일의 약 두 배 크기, 화질은 파일 그대로"</string>
     <string name="album_select_all">"전체 선택"</string>
-    <string name="album_move_in2">"갤러리에 있는 Metheus-Qing 이미지 %1$d장을 앱 앨범으로 옮길까요? 갤러리에서는 지워집니다(시스템이 한 번 묻고, 거절하면 아무것도 바뀌지 않습니다). 나중에 이 설정을 끄면 다시 갤러리로 돌려놓을 수 있습니다."</string>
+    <string name="album_move_in2">"갤러리에 있는 云山谣 이미지 %1$d장을 앱 앨범으로 옮길까요? 갤러리에서는 지워집니다(시스템이 한 번 묻고, 거절하면 아무것도 바뀌지 않습니다). 나중에 이 설정을 끄면 다시 갤러리로 돌려놓을 수 있습니다."</string>
     <string name="album_not_now">"나중에"</string>
     <string name="trash_saved_goes">"갤러리나 앨범에 저장한 사본도 함께 지워집니다."</string>
     <string name="start_image_add">"+ 시작 이미지 넣기 (img2img)"</string>

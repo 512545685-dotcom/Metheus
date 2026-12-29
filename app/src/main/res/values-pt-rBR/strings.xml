@@ -10,13 +10,13 @@
     <string name="terms_english_only">"Os termos abaixo são mostrados só em inglês."</string>
     <string name="read_the_full_license_and">"Ler as licenças e avisos completos"</string>
     <string name="this_app">"Este app"</string>
-    <string name="kroma_is_free_software_under">"Metheus-Qing é software livre sob a GNU General Public License v3."</string>
+    <string name="kroma_is_free_software_under">"云山谣 é software livre sob a GNU General Public License v3."</string>
     <string name="models_and_components">"Modelos e componentes"</string>
     <string name="krea_2_model_license">"Licença do modelo Krea 2"</string>
     <string name="krea_ai_s_license_for">"A licença da Krea.ai para o modelo Krea 2. Vale para o modelo, não para o código-fonte deste app."</string>
     <string name="anima_model_license">"Licença do modelo Anima"</string>
     <string name="circlestone_labs_license_for_the">"A licença da CircleStone Labs para o modelo Anima. Vale para o modelo, não para o código-fonte deste app."</string>
-    <string name="this_phone_s_chip_is">"O chip deste celular, %1$s, não é compatível. O Metheus-Qing roda em chips Snapdragon com NPU Hexagon v73, v75, v79 ou v81: 8 Gen 2, 8s Gen 3, 7+ Gen 3, 7 Gen 4 (v73), 8 Gen 3 (v75), 8 Elite (v79) e 8 Elite Gen 5 / 8 Gen 5 (v81). O motor é compilado separadamente para cada geração de NPU."</string>
+    <string name="this_phone_s_chip_is">"O chip deste celular, %1$s, não é compatível. O 云山谣 roda em chips Snapdragon com NPU Hexagon v73, v75, v79 ou v81: 8 Gen 2, 8s Gen 3, 7+ Gen 3, 7 Gen 4 (v73), 8 Gen 3 (v75), 8 Elite (v79) e 8 Elite Gen 5 / 8 Gen 5 (v81). O motor é compilado separadamente para cada geração de NPU."</string>
     <string name="send_the_log">"Enviar o log"</string>
     <string name="download_on_wi_fi_only">"Baixar só no Wi-Fi"</string>
     <string name="free_storage">"Espaço livre %1$s"</string>
@@ -50,7 +50,7 @@
     <string name="paused_press_again_to_resume">"Pausado. Toque de novo para continuar de onde parou."</string>
     <string name="models">"Modelos"</string>
     <string name="beta">"  ·  beta"</string>
-    <string name="kroma_downloads_the_unquantized_fp16">"O Metheus-Qing baixa os modelos. Os downloads continuam se forem interrompidos, e cada arquivo é verificado."</string>
+    <string name="kroma_downloads_the_unquantized_fp16">"O 云山谣 baixa os modelos. Os downloads continuam se forem interrompidos, e cada arquivo é verificado."</string>
     <string name="back">"Voltar"</string>
     <string name="describe_the_picture_in_english">"Descreva a imagem em inglês ou traduza"</string>
     <string name="length">"Comprimento %1$s / %2$s"</string>
@@ -95,7 +95,7 @@
     <string name="turn_on">"Ligar"</string>
     <string name="preparing">"Preparando…"</string>
     <string name="progress">"Progresso"</string>
-    <string name="kroma_is_working">"O Metheus-Qing está trabalhando"</string>
+    <string name="kroma_is_working">"O 云山谣 está trabalhando"</string>
     <string name="prompt_too_long_only_the">"Prompt longo demais: só os primeiros %1$s de %2$s tokens são usados"</string>
     <string name="prompt_refused_nreason_it_combines">"Prompt recusado.\nMotivo: ele combina um menor com conteúdo sexual. A política proíbe, sem exceção, conteúdo sexual envolvendo menores.\n"</string>
     <string name="ratio_not_available">"Esta proporção não está disponível para %1$s."</string>
@@ -104,7 +104,7 @@
     <string name="saved_to_gallery">"%1$s imagem(ns) salva(s) em Pictures/%2$s."</string>
     <string name="not_saved_yet">"Ainda não foi salva: toque em Salvar para mantê-la."</string>
     <string name="picture_s_ready">"%1$s imagem(ns) pronta(s)"</string>
-    <string name="uninstall_deletes_models">"Os modelos ficam dentro do app. Desinstalar o Metheus-Qing também os apaga."</string>
+    <string name="uninstall_deletes_models">"Os modelos ficam dentro do app. Desinstalar o 云山谣 também os apaga."</string>
     <string name="free_memory">"Memória livre %1$s"</string>
     <string name="close_other_apps">"Fechar outros apps"</string>
     <string name="memory_freed">"Memória livre %1$s → %2$s"</string>
@@ -186,11 +186,11 @@
     <string name="this_picture_is_the_reference_now">"Esta imagem agora é a referência: escreva o que mudar"</string>
     <string name="this_picture_is_the_start_image">"Esta imagem agora é a imagem inicial (img2img)"</string>
     <string name="battery">"bateria"</string>
-    <string name="no_kroma_settings_in_that_picture">"Essa imagem não tem configurações do Metheus-Qing (feita em outro app, ou editada e salva de novo)."</string>
+    <string name="no_kroma_settings_in_that_picture">"Essa imagem não tem configurações do 云山谣 (feita em outro app, ou editada e salva de novo)."</string>
     <string name="sdxl_1_0_license_creativeml_open">"Licença do SDXL 1.0 (CreativeML Open RAIL++-M)"</string>
     <string name="flux_2_klein_9b_license_flux">"Licença do FLUX.2 [klein] 9B (FLUX Non-Commercial License)"</string>
     <string name="plamo_community_license_translation">"PLaMo Community License (tradução)"</string>
-    <string name="s_has_a_hexagon_npu_but" formatted="false">"%s tem uma NPU Hexagon, mas menor que a do 8 Gen 2, da mesma geração (menos memória rápida, e o fp16 pode estar desligado na unidade de matrizes). O motor do Metheus-Qing pode ainda não rodar nele. Enviar o log mostra exatamente o que este chip tem, que é o necessário para dar suporte a ele."</string>
+    <string name="s_has_a_hexagon_npu_but" formatted="false">"%s tem uma NPU Hexagon, mas menor que a do 8 Gen 2, da mesma geração (menos memória rápida, e o fp16 pode estar desligado na unidade de matrizes). O motor do 云山谣 pode ainda não rodar nele. Enviar o log mostra exatamente o que este chip tem, que é o necessário para dar suporte a ele."</string>
     <string name="ui_preview_debug_build_nothing_is">"Prévia da interface (versão de depuração, nada é desenhado)"</string>
     <string name="include_the_built_in_model_untick">"Incluir o modelo embutido (desmarque para usar só os fine-tunes que você importar)"</string>
     <string name="q8_about_half_the_size_close">"Q8 (cerca de metade, próximo do FP16)"</string>
@@ -349,7 +349,7 @@
     <string name="basis_krea_2_community_license_4">"Base: Krea 2 Community License §4.2 e a política de uso aceitável da Krea. Texto completo: Configurações → Licenças e avisos."</string>
     <string name="basis_the_law_and_the_circlestone">"Base: a lei, e a CircleStone Non-Commercial License §4(a)(iv), que proíbe material de abuso sexual infantil. Texto completo: Configurações → Licenças e avisos."</string>
     <string name="basis_the_law_child_sexual_abuse">"Base: a lei (material de abuso sexual infantil)."</string>
-    <string name="basis_kroma_s_own_age_setting">"Base: a configuração de idade do próprio Metheus-Qing, não a licença do modelo: o conteúdo adulto é mostrado quando um adulto o ativa em Configurações."</string>
+    <string name="basis_kroma_s_own_age_setting">"Base: a configuração de idade do próprio 云山谣, não a licença do modelo: o conteúdo adulto é mostrado quando um adulto o ativa em Configurações."</string>
     <string name="picture_discarded_minor">"Imagem descartada.\nMotivo: o classificador a avaliou como conteúdo adulto (pontuação %1$.2f) e o prompt se refere a um menor. A política proíbe conteúdo sexual envolvendo menores.\n"</string>
     <string name="picture_blurred_adult">"Imagem desfocada e não salva.\nMotivo: o classificador a avaliou como conteúdo adulto (pontuação %1$.2f, limite %2$.2f). "</string>
     <string name="adult_setting_can_turn_off">"O conteúdo adulto em si não é proibido: adultos podem desligar isto em Configurações. "</string>
@@ -426,7 +426,7 @@
     <string name="up_to_3_references_remove_one">"Até 3 imagens de referência: toque no ✕ de uma para removê-la"</string>
     <string name="remove_this_reference">"Remover esta referência"</string>
     <string name="opt_battery_free">"Continuar rodando em segundo plano (sem limite de bateria)"</string>
-    <string name="battery_free_ask">"Alguns celulares param apps em segundo plano para economizar bateria, o que interrompe lotes longos e downloads. Permitir que o Metheus-Qing rode sem limite de bateria?"</string>
+    <string name="battery_free_ask">"Alguns celulares param apps em segundo plano para economizar bateria, o que interrompe lotes longos e downloads. Permitir que o 云山谣 rode sem limite de bateria?"</string>
     <string name="edit_whole">"Resultado inteiro"</string>
     <string name="edit_changed_only">"Só a parte alterada"</string>
     <string name="point_select">"Tocar para selecionar"</string>
@@ -451,8 +451,8 @@
     <string name="saved_to_app_album">"%1$s imagem(ns) salva(s) no álbum do app."</string>
     <string name="album_delete_private">"Apagar %1$d imagem(ns) do álbum do app? Não dá para desfazer."</string>
     <string name="album_private">"Não mostrar o álbum na galeria do celular"</string>
-    <string name="album_private_note">"As imagens salvas ficam só dentro do Metheus-Qing, não na galeria. Desinstalar o Metheus-Qing apaga tudo; exporte pelo Compartilhar o que quiser manter."</string>
-    <string name="album_move_in">"Mover as %1$d imagens do Metheus-Qing que já estão na galeria para o álbum do app? O sistema pergunta antes de tirá-las da galeria."</string>
+    <string name="album_private_note">"As imagens salvas ficam só dentro do 云山谣, não na galeria. Desinstalar o 云山谣 apaga tudo; exporte pelo Compartilhar o que quiser manter."</string>
+    <string name="album_move_in">"Mover as %1$d imagens do 云山谣 que já estão na galeria para o álbum do app? O sistema pergunta antes de tirá-las da galeria."</string>
     <string name="album_move">"Mover"</string>
     <string name="trash_desc">"Excluir a imagem"</string>
     <string name="trash_ask_title">"Excluir esta imagem?"</string>
@@ -467,13 +467,13 @@
     <string name="album_move_back">"Devolver"</string>
     <string name="album_keep_in_app">"Manter no app"</string>
     <string name="album_old_title">"Trazer as imagens anteriores?"</string>
-    <string name="album_old_msg">"As imagens que o Metheus-Qing salvou antes desta instalação (Pictures/%1$s na galeria) não aparecem no álbum: sem permissão de fotos, o app só vê o que esta instalação salvou. Permita só essa pasta na próxima tela e todas aparecem aqui. O app não vê nenhuma outra pasta."</string>
+    <string name="album_old_msg">"As imagens que o 云山谣 salvou antes desta instalação (Pictures/%1$s na galeria) não aparecem no álbum: sem permissão de fotos, o app só vê o que esta instalação salvou. Permita só essa pasta na próxima tela e todas aparecem aqui. O app não vê nenhuma outra pasta."</string>
     <string name="album_old_load">"Trazer"</string>
     <string name="album_old_skip">"Não"</string>
     <string name="album_old_button">"Trazer imagens anteriores"</string>
     <string name="int8_from_low_bit">"INT8 · mais rápido, cerca do dobro do arquivo, a qualidade do arquivo"</string>
     <string name="album_select_all">"Selecionar tudo"</string>
-    <string name="album_move_in2">"Mover as %1$d imagem(ns) do Metheus-Qing da galeria para o álbum do app? Elas saem da galeria (o sistema pergunta uma vez; se recusar, nada muda). Desativando isto depois, dá para devolvê-las."</string>
+    <string name="album_move_in2">"Mover as %1$d imagem(ns) do 云山谣 da galeria para o álbum do app? Elas saem da galeria (o sistema pergunta uma vez; se recusar, nada muda). Desativando isto depois, dá para devolvê-las."</string>
     <string name="album_not_now">"Agora não"</string>
     <string name="trash_saved_goes">"A cópia salva na galeria ou no álbum também é excluída."</string>
     <string name="start_image_add">"+ Adicionar imagem inicial (img2img)"</string>

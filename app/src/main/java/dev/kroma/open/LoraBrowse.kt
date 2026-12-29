@@ -47,7 +47,7 @@ object LoraBrowse {
         // at most 4 MB read, whether or not the server says the length
         val cap = 4 shl 20
         val bytes = (URL(url).openConnection() as HttpURLConnection).run {
-            connectTimeout = 8000; readTimeout = 8000; setRequestProperty("User-Agent", "Metheus-Qing")
+            connectTimeout = 8000; readTimeout = 8000; setRequestProperty("User-Agent", "云山谣")
             try {
                 if (responseCode != 200 || contentLength > cap) null
                 else inputStream.use { ins -> val o = java.io.ByteArrayOutputStream(); val buf = ByteArray(16384); var n = 0

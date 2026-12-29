@@ -302,7 +302,7 @@ internal fun MainActivity.generate(jobs: List<Job>) {
                     Engine.nofp16Info()?.let { Logs.add("  $it (vae)") }
                 }
                 val meta = org.json.JSONObject().apply {
-                    put("model", modelName(chip!!, jobs[k].model, weightFmt(jobs[k].model))); put("app", "Metheus-Qing"); put("ai_generated", true)
+                    put("model", modelName(chip!!, jobs[k].model, weightFmt(jobs[k].model))); put("app", "云山谣"); put("ai_generated", true)
                     put("prompt", prompt); put("seed", seed); put("steps", if (stopRequested) doneSteps else steps); put("width", w); put("height", h)
                     if (lora != null) { put("lora", lora.name); put("lora_strength", pct.toDouble()) }
                     if (init != null) put("denoise", dn / 100.0)
@@ -403,7 +403,7 @@ internal fun MainActivity.makeKlein(root: File, qtok: QwenTok, prompt: String, s
         android.graphics.BitmapFactory.decodeFile(imgRefs()[0].absolutePath)?.let { r -> EditKeep.onto(r, bmp0) { Logs.add(it) }.also { r.recycle() } } ?: bmp0
     else bmp0
     val meta = org.json.JSONObject().apply {
-        put("model", modelName(chip!!, id, weightFmt(id))); put("app", "Metheus-Qing"); put("ai_generated", true)
+        put("model", modelName(chip!!, id, weightFmt(id))); put("app", "云山谣"); put("ai_generated", true)
         put("prompt", prompt); put("seed", seed); put("steps", steps0); put("width", w); put("height", h)
         if (Advanced.on) { put("sampler", tune.sampler); put("scheduler", tune.scheduler); put("shift", tune.shift) }
         if (Advanced.on || tune.usesCfg) { put("cfg", tune.cfg); if (tune.usesCfg && tune.negative.isNotEmpty()) put("negative", tune.negative) }
@@ -455,7 +455,7 @@ internal fun MainActivity.makeZImage(root: File, qtok: QwenTok, prompt: String, 
     val tVae = System.currentTimeMillis()
     val bmp = ZImageGen.decode(x0, File(b, "vae"), w, h).also { Logs.add("  vae ${System.currentTimeMillis() - tVae}ms") }
     val meta = org.json.JSONObject().apply {
-        put("model", modelName(chip!!, "zimage", weightFmt("zimage"))); put("app", "Metheus-Qing"); put("ai_generated", true)
+        put("model", modelName(chip!!, "zimage", weightFmt("zimage"))); put("app", "云山谣"); put("ai_generated", true)
         put("prompt", prompt); put("seed", seed); put("steps", steps); put("width", w); put("height", h)
         if (Advanced.on) { put("sampler", tune.sampler); put("scheduler", tune.scheduler); put("cfg", tune.cfg); put("shift", tune.shift)
             if (tune.usesCfg && tune.negative.isNotEmpty()) put("negative", tune.negative) }
@@ -526,7 +526,7 @@ internal fun MainActivity.makeSdxl(root: File, prompt: String, steps0: Int, seed
     val tVae = System.currentTimeMillis()
     val bmp = g.decode(z, h, w).also { Logs.add("  vae ${System.currentTimeMillis() - tVae}ms") }
     val meta = org.json.JSONObject().apply {
-        put("model", modelName(chip!!, "sdxl", weightFmt("sdxl"))); put("app", "Metheus-Qing"); put("ai_generated", true)
+        put("model", modelName(chip!!, "sdxl", weightFmt("sdxl"))); put("app", "云山谣"); put("ai_generated", true)
         put("prompt", prompt); put("seed", seed); put("steps", steps); put("cfg", cfg); put("width", w); put("height", h); if (neg.isNotEmpty()) put("negative", neg)
     }.toString()
     if (!deliver(bmp, prompt, "kroma_$seed", meta, "sdxl")) return false
@@ -612,7 +612,7 @@ internal fun MainActivity.makeMoss(root: File, prompt: String, steps0: Int, seed
     val tVae = System.currentTimeMillis()
     val bmp = MossGen.decode(x0, gh, gw, File(b, "vae")).also { Logs.add("  vae ${System.currentTimeMillis() - tVae}ms"); GenStats.stage("vae", System.currentTimeMillis() - tVae) }
     val meta = org.json.JSONObject().apply {
-        put("model", modelName(chip!!, "moss", weightFmt("moss"))); put("model_id", "moss"); put("app", "Metheus-Qing"); put("ai_generated", true)
+        put("model", modelName(chip!!, "moss", weightFmt("moss"))); put("model_id", "moss"); put("app", "云山谣"); put("ai_generated", true)
         put("prompt", prompt); put("seed", seed); put("steps", steps); put("width", w); put("height", h)
         put("sampler", tune.sampler); put("scheduler", tune.scheduler)
         if (turbo) put("turbo", turboDir.name)   // turbo4 / turbo8：HaDeS 蒸馏对

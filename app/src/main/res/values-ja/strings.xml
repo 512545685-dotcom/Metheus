@@ -10,13 +10,13 @@
     <string name="terms_english_only">"以下の条項は英語でのみ表示します。"</string>
     <string name="read_the_full_license_and">"ライセンスと告知の全文を読む"</string>
     <string name="this_app">"このアプリ"</string>
-    <string name="kroma_is_free_software_under">"Metheus-Qing は GNU General Public License v3 のもとで公開されているフリーソフトウェアです。"</string>
+    <string name="kroma_is_free_software_under">"云山谣 は GNU General Public License v3 のもとで公開されているフリーソフトウェアです。"</string>
     <string name="models_and_components">"モデルとコンポーネント"</string>
     <string name="krea_2_model_license">"Krea 2 モデルのライセンス"</string>
     <string name="krea_ai_s_license_for">"Krea.ai による Krea 2 モデルのライセンスです。モデルに適用され、このアプリのソースコードには適用されません。"</string>
     <string name="anima_model_license">"Anima モデルのライセンス"</string>
     <string name="circlestone_labs_license_for_the">"CircleStone Labs による Anima モデルのライセンスです。モデルに適用され、このアプリのソースコードには適用されません。"</string>
-    <string name="this_phone_s_chip_is">"この端末のチップ %1$s には対応していません。Metheus-Qing は Hexagon v73・v75・v79・v81 NPU を持つ Snapdragon で動作します: 8 Gen 2、8s Gen 3、7+ Gen 3、7 Gen 4（v73）、8 Gen 3（v75）、8 Elite（v79）、8 Elite Gen 5、8 Gen 5（v81）。エンジンは NPU の世代ごとに別々にビルドしています。"</string>
+    <string name="this_phone_s_chip_is">"この端末のチップ %1$s には対応していません。云山谣 は Hexagon v73・v75・v79・v81 NPU を持つ Snapdragon で動作します: 8 Gen 2、8s Gen 3、7+ Gen 3、7 Gen 4（v73）、8 Gen 3（v75）、8 Elite（v79）、8 Elite Gen 5、8 Gen 5（v81）。エンジンは NPU の世代ごとに別々にビルドしています。"</string>
     <string name="send_the_log">"ログを送る"</string>
     <string name="download_on_wi_fi_only">"Wi-Fi のときだけダウンロード"</string>
     <string name="free_storage">"空き容量 %1$s"</string>
@@ -95,7 +95,7 @@
     <string name="turn_on">"オンにする"</string>
     <string name="preparing">"準備中…"</string>
     <string name="progress">"進行状況"</string>
-    <string name="kroma_is_working">"Metheus-Qing 実行中"</string>
+    <string name="kroma_is_working">"云山谣 実行中"</string>
     <string name="prompt_too_long_only_the">"プロンプトが長すぎます: %2$s トークンのうち先頭 %1$s トークンだけを使います"</string>
     <string name="prompt_refused_nreason_it_combines">"プロンプトは拒否されました。\n理由: 未成年者と性的な内容が組み合わされています。ポリシーは未成年者に関わる性的な内容を例外なく禁じています。\n"</string>
     <string name="ratio_not_available">"%1$s ではこのアスペクト比を使えません。"</string>
@@ -104,7 +104,7 @@
     <string name="saved_to_gallery">"%1$s 枚を Pictures/%2$s に保存しました。"</string>
     <string name="not_saved_yet">"まだ保存されていません。残すには「保存」を押してください。"</string>
     <string name="picture_s_ready">"%1$s 枚が完成しました"</string>
-    <string name="uninstall_deletes_models">"モデルはアプリ内に保存されます。Metheus-Qing をアンインストールするとモデルも削除されます。"</string>
+    <string name="uninstall_deletes_models">"モデルはアプリ内に保存されます。云山谣 をアンインストールするとモデルも削除されます。"</string>
     <string name="free_memory">"空きメモリ %1$s"</string>
     <string name="close_other_apps">"他のアプリを閉じる"</string>
     <string name="memory_freed">"空きメモリ %1$s → %2$s"</string>
@@ -186,11 +186,11 @@
     <string name="this_picture_is_the_reference_now">"この画像を参照にしました: 変えたい内容を書いてください"</string>
     <string name="this_picture_is_the_start_image">"この画像を開始画像にしました（img2img）"</string>
     <string name="battery">"バッテリー"</string>
-    <string name="no_kroma_settings_in_that_picture">"その画像には Metheus-Qing の設定がありません（他で作ったか、編集して保存し直した画像）。"</string>
+    <string name="no_kroma_settings_in_that_picture">"その画像には 云山谣 の設定がありません（他で作ったか、編集して保存し直した画像）。"</string>
     <string name="sdxl_1_0_license_creativeml_open">"SDXL 1.0 ライセンス（CreativeML Open RAIL++-M）"</string>
     <string name="flux_2_klein_9b_license_flux">"FLUX.2 [klein] 9B ライセンス（FLUX Non-Commercial License）"</string>
     <string name="plamo_community_license_translation">"PLaMo コミュニティライセンス（翻訳）"</string>
-    <string name="s_has_a_hexagon_npu_but" formatted="false">"%s は Hexagon NPU を搭載していますが、同世代の 8 Gen 2 より小さな NPU です（高速メモリが少なく、行列ユニットの fp16 が無効な場合があります）。Metheus-Qing のエンジンはまだこのチップで動かない可能性があります。ログを送っていただくと、このチップの構成が正確にわかり、対応に必要な情報になります。"</string>
+    <string name="s_has_a_hexagon_npu_but" formatted="false">"%s は Hexagon NPU を搭載していますが、同世代の 8 Gen 2 より小さな NPU です（高速メモリが少なく、行列ユニットの fp16 が無効な場合があります）。云山谣 のエンジンはまだこのチップで動かない可能性があります。ログを送っていただくと、このチップの構成が正確にわかり、対応に必要な情報になります。"</string>
     <string name="ui_preview_debug_build_nothing_is">"UI プレビュー（デバッグ版、画像は生成されません）"</string>
     <string name="include_the_built_in_model_untick">"内蔵モデルを含める（取り込んだファインチューンだけ使うなら外す）"</string>
     <string name="q8_about_half_the_size_close">"Q8（約半分のサイズ、FP16 に近い）"</string>
@@ -349,7 +349,7 @@
     <string name="basis_krea_2_community_license_4">"根拠：Krea 2 Community License 第 4.2 条および Krea の利用ポリシー。全文：設定 → ライセンスと告知。"</string>
     <string name="basis_the_law_and_the_circlestone">"根拠：法律、および児童性的虐待コンテンツを禁止する CircleStone Non-Commercial License 第 4(a)(iv) 条。全文：設定 → ライセンスと告知。"</string>
     <string name="basis_the_law_child_sexual_abuse">"根拠：法律（児童性的虐待コンテンツ）"</string>
-    <string name="basis_kroma_s_own_age_setting">"根拠：モデルのライセンスではなく、Metheus-Qing 独自の年齢設定です。成人が設定でオンにすると、成人向けコンテンツがそのまま表示されます。"</string>
+    <string name="basis_kroma_s_own_age_setting">"根拠：モデルのライセンスではなく、云山谣 独自の年齢設定です。成人が設定でオンにすると、成人向けコンテンツがそのまま表示されます。"</string>
     <string name="picture_discarded_minor">"画像を破棄しました。\n理由：判別モデルが成人向けと判定し（スコア %1$.2f）、プロンプトに未成年を指す表現があります。利用ポリシーにより、未成年が登場する性的コンテンツは禁止されています。\n"</string>
     <string name="picture_blurred_adult">"画像をぼかして表示し、保存しませんでした。\n理由：判別モデルが成人向けと判定しました（スコア %1$.2f、基準 %2$.2f）。"</string>
     <string name="adult_setting_can_turn_off">"成人向けコンテンツ自体は禁止対象ではないため、成人は設定でこの制限をオフにできます。"</string>
@@ -426,7 +426,7 @@
     <string name="up_to_3_references_remove_one">"参照画像は最大 3 枚です。画像の ✕ で外せます"</string>
     <string name="remove_this_reference">"この参照画像を外す"</string>
     <string name="opt_battery_free">"バックグラウンドでも動作を続ける（バッテリー制限なし）"</string>
-    <string name="battery_free_ask">"一部のスマートフォンは電池節約のためバックグラウンドのアプリを止めるため、複数枚の生成や長いダウンロードが途切れることがあります。Metheus-Qing をバッテリー制限なしで動作させますか？"</string>
+    <string name="battery_free_ask">"一部のスマートフォンは電池節約のためバックグラウンドのアプリを止めるため、複数枚の生成や長いダウンロードが途切れることがあります。云山谣 をバッテリー制限なしで動作させますか？"</string>
     <string name="edit_whole">"結果全体"</string>
     <string name="edit_changed_only">"変わった部分だけ合成"</string>
     <string name="point_select">"タップで選択"</string>
@@ -451,8 +451,8 @@
     <string name="saved_to_app_album">"アプリのアルバムに %1$s 枚保存しました。"</string>
     <string name="album_delete_private">"アプリのアルバムから %1$d 枚を削除しますか？元に戻せません。"</string>
     <string name="album_private">"アルバムをスマホのギャラリーに表示しない"</string>
-    <string name="album_private_note">"保存した画像はギャラリーではなく Metheus-Qing の中だけに残ります。Metheus-Qing を削除すると一緒に消えるので、残したいものは共有で書き出してください。"</string>
-    <string name="album_move_in">"ギャラリーにある Metheus-Qing の画像 %1$d 枚をアプリのアルバムに移しますか？ギャラリーから消す前にシステムが確認します。"</string>
+    <string name="album_private_note">"保存した画像はギャラリーではなく 云山谣 の中だけに残ります。云山谣 を削除すると一緒に消えるので、残したいものは共有で書き出してください。"</string>
+    <string name="album_move_in">"ギャラリーにある 云山谣 の画像 %1$d 枚をアプリのアルバムに移しますか？ギャラリーから消す前にシステムが確認します。"</string>
     <string name="album_move">"移す"</string>
     <string name="trash_desc">"画像を削除"</string>
     <string name="trash_ask_title">"この画像を削除しますか？"</string>
@@ -467,13 +467,13 @@
     <string name="album_move_back">"戻す"</string>
     <string name="album_keep_in_app">"アプリに残す"</string>
     <string name="album_old_title">"以前の画像を読み込みますか？"</string>
-    <string name="album_old_msg">"このインストールより前にMetheus-Qingが保存した画像（ギャラリーのPictures/%1$s）はアルバムに表示されません。写真の権限を求めないため、このインストールで保存したものしか見えないからです。次の画面でそのフォルダだけを許可すると、すべてここに表示されます。ほかのフォルダは見ません。"</string>
+    <string name="album_old_msg">"このインストールより前に云山谣が保存した画像（ギャラリーのPictures/%1$s）はアルバムに表示されません。写真の権限を求めないため、このインストールで保存したものしか見えないからです。次の画面でそのフォルダだけを許可すると、すべてここに表示されます。ほかのフォルダは見ません。"</string>
     <string name="album_old_load">"読み込む"</string>
     <string name="album_old_skip">"しない"</string>
     <string name="album_old_button">"以前の画像を読み込む"</string>
     <string name="int8_from_low_bit">"INT8 · 速い、ファイルの約2倍のサイズ、画質はファイルのまま"</string>
     <string name="album_select_all">"すべて選択"</string>
-    <string name="album_move_in2">"ギャラリーにあるMetheus-Qingの画像%1$d枚をアプリのアルバムに移しますか？ギャラリーからは削除されます（システムが一度確認し、拒否すると何も変わりません）。あとでこの設定をオフにするとギャラリーに戻せます。"</string>
+    <string name="album_move_in2">"ギャラリーにある云山谣の画像%1$d枚をアプリのアルバムに移しますか？ギャラリーからは削除されます（システムが一度確認し、拒否すると何も変わりません）。あとでこの設定をオフにするとギャラリーに戻せます。"</string>
     <string name="album_not_now">"あとで"</string>
     <string name="trash_saved_goes">"ギャラリーやアルバムに保存したコピーも削除されます。"</string>
     <string name="start_image_add">"+ 開始画像を入れる (img2img)"</string>

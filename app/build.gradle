@@ -32,7 +32,7 @@ android {
         debug {
             // 强制与原版 dev.kroma.open.hex 及旧残留 dev.kroma.open.hex.mod 隔离包名，绕过签名冲突
             applicationIdSuffix '.mod2'
-            resValue "string", "app_name", "Metheus-Mod2"
+            resValue "string", "app_name", "云山谣"
             if (project.hasProperty('side')) applicationIdSuffix '.ntest'
             if (ksFile.exists()) signingConfig signingConfigs.release
         }

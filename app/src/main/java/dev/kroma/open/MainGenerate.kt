@@ -213,7 +213,8 @@ internal fun MainActivity.generate(jobs: List<Job>) {
                 if (jobs[k].model == "klein" || jobs[k].model == "klein9") { if (makeKlein(root, qtok, prompt, steps, seed, w, h, k, count, tRun, jobs[k].loras, jobs[k].model)) made++; continue }
                 if (jobs[k].model == "zimage") { if (makeZImage(root, qtok, prompt, steps, seed, w, h, k, count, tRun, jobs[k].loras)) made++; continue }
                 if (jobs[k].model == "sdxl") { if (makeSdxl(root, prompt, steps, seed, w, h, k, count, tRun, jobs[k].loras)) made++; continue }
-                if (jobs[k].model == "moss") { val sc = loraAutoScan("moss", prompt); if (sc != jobs[k].loras) Logs.add("lora auto: " + sc.joinToString(", ") { "${it.first} ${it.second}" });
+                if (jobs[k].model == "moss") { val sc = loraAutoScan("moss", prompt)
+                    if (sc != jobs[k].loras) { Logs.add("lora auto: " + sc.joinToString(", ") { "${it.first} ${it.second}" }); runLoras = sc }   // 预览信息与实际一致
                     if (makeMoss(root, prompt, steps, seed, w, h, k, count, tRun, sc)) made++; continue }
                 val anima = jobs[k].model == "anima"
                 val sel = jobs[k].loras.mapNotNull { (n, p) -> File(root, "lora/${jobs[k].model}/$n").takeIf { it.isDirectory }?.let { it to p } }

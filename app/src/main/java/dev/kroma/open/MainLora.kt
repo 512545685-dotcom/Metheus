@@ -84,7 +84,8 @@ internal fun MainActivity.setLoraList(model: String, v: List<Pair<String, Int>>)
 
 /** 自动挂载/卸载（激活词）：写入并带 src=a 标记 */
 internal fun MainActivity.setLoraListAuto(model: String, v: List<Pair<String, Int>>) {
-    val a = org.json.JSONArray(); v.forEach { (n, p) -> a.put(org.json.JSONObject().put("name", n).put("pct", p).put("src", "a")) }
+    val src = loraSrcMap(model)
+    val a = org.json.JSONArray(); v.forEach { (n, p) -> a.put(org.json.JSONObject().put("name", n).put("pct", p).put("src", src[n] ?: "a")) }
     prefs.edit().putString("loras_$model", a.toString()).remove("lora_$model").remove("lora_pct_$model").apply()
 }
 
@@ -124,7 +125,10 @@ internal fun MainActivity.loraAutoScan(model: String, prompt: String): List<Pair
             dirty = true; changed.add(d.name to pct); Logs.add("lora auto: ${d.name} 挂载 ${pct}" + (if (w != null) "（提示词权重）" else "（提示词含触发词）"))
         }
     }
-    if (dirty) setLoraListAuto(model, changed)
+    if (dirty) {
+        setLoraListAuto(model, changed)
+        runOnUiThread { loraLabel(); catPick?.invoke() }
+    }
     return changed
 }
 

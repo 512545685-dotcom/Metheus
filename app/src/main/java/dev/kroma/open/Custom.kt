@@ -203,6 +203,7 @@ object Custom {
             val stopper = Thread { try { while (pr.isAlive) { if (stop()) { end(); break }; Thread.sleep(300) } } catch (_: InterruptedException) {} }.apply { isDaemon = true; start() }
             pr.inputStream.bufferedReader().forEachLine { l ->
                 tail.addLast(l); if (tail.size > 4) tail.removeFirst()
+                if (l.trim() == "CV1") kind = Vaes.KIND      // a VAE's decoder, no blocks to count
                 Regex("(\\d+) blocks").find(l)?.let { nb = it.groupValues[1].toInt(); kind = kindOfLine(l); progress(0, nb) }
                 if (l.startsWith("block ") && l.contains("done")) progress(++done, nb)
             }

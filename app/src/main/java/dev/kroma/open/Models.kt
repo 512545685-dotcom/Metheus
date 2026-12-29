@@ -64,7 +64,10 @@ class Models(private val ctx: Context) {
         val stamp = f.lastModified(); val len = f.length()
         mCache?.let { (t, n, j) -> if (t == stamp && n == len) return j }
         val t = System.currentTimeMillis()
-        return runCatching { JSONObject(f.readText()) }.getOrNull()?.takeIf { it.has("packs") }?.also { mCache = Triple(stamp, len, it)
+        return runCatching { JSONObject(f.readText()) }.getOrNull()?.takeIf { it.has("packs") }?.also {
+            // SDXL's INT8 set has a name of its own: the app before 0.13.2 cannot run it
+            it.optJSONObject("sets")?.let { s -> s.optJSONArray("sdxl~xi8")?.let { v -> s.put("sdxl~i8", v) } }
+            mCache = Triple(stamp, len, it)
             Logs.add("manifest read · ${len / 1024} KB · ${System.currentTimeMillis() - t} ms (${f.parentFile?.absolutePath})") }
     }
     private fun groups(a: org.json.JSONArray) = (0 until a.length()).map { a.getJSONObject(it).let { o -> Group(o.getString("g"), tr(o.getString("name"), o.optString("name_ko", o.getString("name")))) } }
@@ -74,8 +77,10 @@ class Models(private val ctx: Context) {
         Pack(o.getString("id"), tr(o.getString("name"), o.optString("name_ko", o.getString("name"))), o.optString("kind") == "model", groups(o.getJSONArray("groups"))) } }.sortedBy { if (it.id == "yue") 1 else 0 } } ?: emptyList())
         .filter { p -> Chip.detect()?.animaOnly != true || p.id == "anima" || (!p.isModel && p.id != "upscale") }
         .filter { p -> p.id != "zimage" || ZImageGen.chipOk(Chip.detect()) }
-        .filter { p -> Chip.detect()?.noFp16 != true || (!p.id.startsWith("sdxl") && p.id != "upscale" && p.id != "yue") }
-
+        // 8s Gen 4 and 8s Gen 3 run on the int8-only path: SDXL stopped the DSP there (forced test on 8 Gen 2), the upscaler and
+        // the song model were not run on it, so they stay off until they are
+        .filter { p -> Chip.detect()?.noFp16 != true || p.id == "sdxl" && manifest()?.optJSONObject("sets")?.has("sdxl~i8") == true || (!p.id.startsWith("sdxl") && p.id != "upscale" && p.id != "yue") }
+    /** the pack's one weight format when it comes in no other ("fmt" of a "packs2" entry) */
     private fun oneFmt(id: String): String? = manifest()?.let { packObjs(it, LEVEL) }?.firstOrNull { it.getString("id") == id }?.optString("fmt")?.takeIf { it.isNotEmpty() }
     fun baseGroups(): List<Group> = manifest()?.optJSONArray("base")?.let { groups(it) } ?: emptyList()
 
@@ -204,6 +209,11 @@ class Models(private val ctx: Context) {
         return cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
     }
 
+    /** The app's newest version by the saved manifest ("app": {package: {"code", "name", "url"}}): its name and page, or null when this one is as new */
+    fun newerApp(): Pair<String, String>? = manifest()?.optJSONObject("app")?.optJSONObject(BuildConfig.APPLICATION_ID)
+        ?.takeIf { o -> o.optInt("code", 0) > BuildConfig.VERSION_CODE }?.let { o -> o.optString("name") to o.optString("url") }?.takeIf { (n, u) -> n.isNotEmpty() && u.startsWith("http") }
+
+    /** Reads the server's manifest and saves it; [offered] and [needed] answer from the saved copy. */
     fun fetchManifest() {
         val text = (URL(viaMirror("$server/manifest.json")).openConnection() as HttpURLConnection).run {
             connectTimeout = 15000; readTimeout = 30000

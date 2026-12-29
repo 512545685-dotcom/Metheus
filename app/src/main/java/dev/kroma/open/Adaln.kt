@@ -87,7 +87,8 @@ class Adaln(private val dir: File, private val lora: File? = null, private val s
      * The inputs of every step: for each timestep, "b<i>_mod" [3 * 3D] (self-attention, cross-attention, MLP) per block and
      * "final_mod" [2D]. A few seconds for ten steps on a phone, on [threads] cores.
      */
-    fun compute(timesteps: FloatArray, threads: Int = 4): List<Map<String, FloatArray>> {
+    fun compute(timesteps: FloatArray, threads: Int = 4): List<Map<String, FloatArray>> = synchronized(ONE) { all(timesteps, threads) }
+    private fun all(timesteps: FloatArray, threads: Int): List<Map<String, FloatArray>> {
         val half = d / 2; val n = timesteps.size
         val t1 = half("t.linear_1.weight"); val t2 = half("t.linear_2.weight")   // 流式：不物化 f32（最大两项，bake 后是大头）
         val b1 = if (has("t.linear_1.bias")) tensor("t.linear_1.bias") else null; val b2 = if (has("t.linear_2.bias")) tensor("t.linear_2.bias") else null
@@ -120,6 +121,8 @@ class Adaln(private val dir: File, private val lora: File? = null, private val s
     }
 
     companion object {
+        /** one computation at a time: two side by side with LoRAs of many ranks hold twice the weights in the Java heap */
+        private val ONE = Any()
         /** The three modulations of a block, as LoRA files name them (adaln_modulation_<kind>). */
         val KINDS = listOf("self_attn", "cross_attn", "mlp")
         /** Every half float as a float: converting 190M weights through a table takes a fraction of the bit arithmetic. */

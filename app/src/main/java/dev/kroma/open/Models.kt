@@ -21,16 +21,19 @@ class Models(private val ctx: Context) {
     val bundle get() = resolveFile("krea_bundle")
     private val prefs = ctx.getSharedPreferences("kroma", Context.MODE_PRIVATE).also { LoraBrowse.hfMirror = it.getBoolean("hf_mirror", false) }
 
+    @Volatile private var installedCache: Pair<Long, List<Pack>>? = null
+    fun invalidateCache() { installedCache = null }
+
     /** 双目录解析：优先公共 Download/Metheus，不存在则回退私有 files 目录 */
-    fun resolveFile(relPath: String): File {
-        val pub = File(root, relPath)
+    fun resolveFile(relPath: String, pubRoot: File = root): File {
+        val pub = File(pubRoot, relPath)
         if (pub.exists()) return pub
         val priv = File(privateRoot, relPath)
         return if (priv.exists()) priv else pub
     }
 
-    private fun fileLength(relPath: String): Long {
-        val pub = File(root, relPath)
+    private fun fileLength(relPath: String, pubRoot: File = root): Long {
+        val pub = File(pubRoot, relPath)
         if (pub.exists()) return pub.length()
         val priv = File(privateRoot, relPath)
         return if (priv.exists()) priv.length() else 0L
@@ -49,15 +52,15 @@ class Models(private val ctx: Context) {
     /** The packs the user chose to keep on this phone (ids). */
     var chosen: Set<String>
         get() = prefs.getStringSet("packs", emptySet())!!
-        set(v) { prefs.edit().putStringSet("packs", v).apply() }
+        set(v) { prefs.edit().putStringSet("packs", v).apply(); invalidateCache() }
     var noBase: Set<String>
         get() = prefs.getStringSet("packs_nobase", emptySet())!!
-        set(v) { prefs.edit().putStringSet("packs_nobase", v).apply() }
+        set(v) { prefs.edit().putStringSet("packs_nobase", v).apply(); invalidateCache() }
     fun hasBase(id: String) = id !in noBase
 
     @Volatile private var mCache: Triple<Long, Long, JSONObject>? = null
-    private fun manifest(): JSONObject? {
-        val f = resolveFile("manifest.json"); if (!f.exists()) return null
+    private fun manifest(pubRoot: File = root): JSONObject? {
+        val f = resolveFile("manifest.json", pubRoot); if (!f.exists()) return null
         val stamp = f.lastModified(); val len = f.length()
         mCache?.let { (t, n, j) -> if (t == stamp && n == len) return j }
         val t = System.currentTimeMillis()
@@ -98,12 +101,12 @@ class Models(private val ctx: Context) {
     fun versions(id: String): List<String> = listOf(if (id == "anima") "1.1" else "") + (manifest()?.getJSONObject("sets")?.keys()?.asSequence()
         ?.mapNotNull { Regex("^" + Regex.escape(id) + "~v(\\d)(\\d+[a-z]?)$").find(it)?.let { r -> r.groupValues[1] + "." + r.groupValues[2] } }?.toList()?.sorted() ?: emptyList())
     fun ver(id: String): String = prefs.getString("ver_$id", null)?.takeIf { it in versions(id) } ?: versions(id).first()
-    fun setVer(id: String, v: String) { prefs.edit().putString("ver_$id", v).apply() }
+    fun setVer(id: String, v: String) { prefs.edit().putString("ver_$id", v).apply(); invalidateCache() }
 
     private fun editSet(m: JSONObject, id: String): String? = EDIT.filter { it != "edit3" || Chip.detect()?.noFp16 != true }.map { "$id~$it" }.firstOrNull { m.getJSONObject("sets").has(it) }
     fun hasEdit(id: String) = manifest()?.let { editSet(it, id) } != null
     fun editOn(id: String) = prefs.getBoolean("edit_$id", false) && hasEdit(id)
-    fun setEdit(id: String, on: Boolean) { prefs.edit().putBoolean("edit_$id", on).apply() }
+    fun setEdit(id: String, on: Boolean) { prefs.edit().putBoolean("edit_$id", on).apply(); invalidateCache() }
     fun editFiles(id: String): List<Item> = manifest()?.let { m -> editSet(m, id)?.let { n -> laid(laid(set(m, n, true), if (fmt(id) == "f16") emptyList() else set(m, "$n~i8", true)), if (teFmt(id) == "q8") set(m, "$n~te8", true) else emptyList()) } } ?: emptyList()
 
     fun formats(id: String): List<String> = manifest()?.getJSONObject("sets")?.let { s ->
@@ -115,10 +118,10 @@ class Models(private val ctx: Context) {
         val def = if (Chip.detect()?.noFp16 == true && "i8" in fmts || "f16" !in fmts) fmts[0] else "f16"
         return prefs.getString("fmt_$id", def)!!.takeIf { it in fmts } ?: def
     }
-    fun setFmt(id: String, f: String) { prefs.edit().putString("fmt_$id", f).apply() }
+    fun setFmt(id: String, f: String) { prefs.edit().putString("fmt_$id", f).apply(); invalidateCache() }
     fun teFormats(id: String): List<String> = manifest()?.getJSONObject("sets")?.let { s -> if (s.has("$id~te8")) listOf("f16", "q8") else listOf("f16") } ?: listOf("f16")
     fun teFmt(id: String): String = prefs.getString("tfmt_$id", "f16")!!.takeIf { it in teFormats(id) } ?: "f16"
-    fun setTeFmt(id: String, f: String) { prefs.edit().putString("tfmt_$id", f).apply() }
+    fun setTeFmt(id: String, f: String) { prefs.edit().putString("tfmt_$id", f).apply(); invalidateCache() }
     var hfMirror: Boolean get() = prefs.getBoolean("hf_mirror", false); set(v) { prefs.edit().putBoolean("hf_mirror", v).apply(); LoraBrowse.hfMirror = v }
 
     fun countInstall(id: String, chip: Chip) { runCatching {
@@ -128,8 +131,8 @@ class Models(private val ctx: Context) {
     private fun viaMirror(u: String) = if (hfMirror) u.replaceFirst("https://huggingface.co/", "https://hf-mirror.com/") else u
 
     fun applyFormats(ids: Set<String>) {
-        val m = manifest() ?: return
         val wRoot = root
+        val m = manifest(wRoot) ?: return
         for (id in ids) {
             val have = prefs.getString("ver_have_$id", versions(id).first())!!; val want = ver(id)
             if (have == want) continue
@@ -148,6 +151,7 @@ class Models(private val ctx: Context) {
             (set(m, "$id~te8") + EDIT.flatMap { set(m, "$id~$it~te8") }).map { it.path }.toSet().forEach { File(wRoot, it).delete(); File(wRoot, "$it.part").delete() }
             prefs.edit().putString("tfmt_have_$id", want).apply(); Logs.add("encoder format $id: $have -> $want")
         }
+        invalidateCache()
     }
     fun baseFiles(chip: Chip): List<Item> = manifest()?.let { set(it, "base") + set(it, "base@${chip.tag}") } ?: emptyList()
 
@@ -155,25 +159,37 @@ class Models(private val ctx: Context) {
     fun needed(chip: Chip, ids: Set<String> = chosen): List<Item> = (baseFiles(chip) + ids.flatMap { filesOf(it, chip) }).distinctBy { it.path }
 
     /** Present with the right size in either public or private root. */
-    fun missing(items: List<Item>) = items.filter { fileLength(it.path) != it.size }
+    fun missing(items: List<Item>, pubRoot: File = root) = items.filter { fileLength(it.path, pubRoot) != it.size }
 
     /** The chosen packs (plus any model pack already complete on disk) that are completely on the phone (with the base). */
     fun installed(chip: Chip): List<Pack> {
-        if (manifest() == null) { Logs.add("models: manifest.json missing/unreadable at $root (fallback $privateRoot)"); return emptyList() }
-        val mb = missing(baseFiles(chip))
-        if (mb.isNotEmpty()) { Logs.add("models: base files missing/changed: " + mb.take(5).joinToString { f -> f.path + " (清单 " + f.size / 1048576 + "MB, 盘上 " + fileLength(f.path) / 1048576 + "MB)" }); return emptyList() }
+        val now = System.currentTimeMillis()
+        installedCache?.let { (ts, list) -> if (now - ts < 2000L) return list }
+
+        val curRoot = root
+        if (manifest(curRoot) == null) {
+            Logs.add("models: manifest.json missing/unreadable at $curRoot (fallback $privateRoot)")
+            return emptyList()
+        }
+        val mb = missing(baseFiles(chip), curRoot)
+        if (mb.isNotEmpty()) {
+            Logs.add("models: base files missing/changed: " + mb.take(5).joinToString { f -> f.path + " (清单 " + f.size / 1048576 + "MB, 盘上 " + fileLength(f.path, curRoot) / 1048576 + "MB)" })
+            return emptyList()
+        }
         val r = offered().filter { p ->
+            if (p.id !in chosen && !p.isModel) return@filter false
             val req = filesOf(p.id, chip).filter { f -> !f.extra }
-            val onDisk = req.isNotEmpty() && missing(req).isEmpty()
-            (p.id in chosen || p.isModel) && onDisk
+            // 短路：发现第 1 个文件缺失或尺寸不符立即跳过，避免全量扫 FUSE 文件系统
+            req.isNotEmpty() && req.all { f -> fileLength(f.path, curRoot) == f.size }
         }
         if (r.isEmpty()) {
             val p = offered().firstOrNull { it.id in chosen } ?: offered().firstOrNull { it.isModel }
             if (p != null) {
-                val mf = missing(filesOf(p.id, chip).filter { f -> !f.extra })
-                Logs.add("models: ${p.id} 未安装：${mf.size} 个文件缺失/尺寸不符，例：" + mf.take(4).joinToString { f -> f.path + " (清单 " + f.size / 1048576 + "MB, 盘上 " + fileLength(f.path) / 1048576 + "MB)" })
+                val mf = missing(filesOf(p.id, chip).filter { f -> !f.extra }, curRoot)
+                Logs.add("models: ${p.id} 未安装：${mf.size} 个文件缺失/尺寸不符，例：" + mf.take(4).joinToString { f -> f.path + " (清单 " + f.size / 1048576 + "MB, 盘上 " + fileLength(f.path, curRoot) / 1048576 + "MB)" })
             }
         }
+        installedCache = now to r
         return r
     }
     fun has(id: String, chip: Chip) = installed(chip).any { it.id == id }
@@ -198,11 +214,12 @@ class Models(private val ctx: Context) {
         val wRoot = root
         wRoot.mkdirs()
         File(wRoot, "manifest.json").writeText(text)
+        invalidateCache()
     }
 
     fun download(items: List<Item>, stop: () -> Boolean, progress: (Long, Long, String) -> Unit) {
         val wRoot = root
-        val todo = missing(items)
+        val todo = missing(items, wRoot)
         val total = todo.sumOf { it.size }
         val next = java.util.concurrent.atomic.AtomicInteger(0)
         val seen = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -236,6 +253,7 @@ class Models(private val ctx: Context) {
             catch (e: Throwable) { failed.compareAndSet(null, e) }
         } }
         workers.forEach { it.join() }
+        invalidateCache()
         failed.get()?.let { throw it }
         if (stop()) throw InterruptedException()
     }

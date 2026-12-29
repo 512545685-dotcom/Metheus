@@ -98,25 +98,52 @@ internal fun MainActivity.loraAutoScan(model: String, prompt: String): List<Pair
     val p = prompt.lowercase()
     val changed = ArrayList<Pair<String, Int>>()
     var dirty = false
-    // 已挂载：手动跳过；自动的看提示词
+    // 已挂载：手动跳过；自动的看提示词（含触发词带权重时更新强度）
     for ((n, pct) in cur) {
         if (src[n] != "a") { changed.add(n to pct); continue }
         val d = File(loraRoot(model), n); val words = loraTrigger(d).split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
-        if (words.any { p.contains(it) }) changed.add(n to pct)
+        val hit = words.firstOrNull { p.contains(it) }
+        if (hit != null) {
+            val w = promptWeightOf(prompt, hit)
+            val np = (w ?: pct).coerceIn(10, 500)
+            if (np != pct) { dirty = true; Logs.add("lora auto: $n 强度 $pct -> $np" + (if (w != null) "（提示词权重）" else "")) }
+            changed.add(n to np)
+        }
         else if (loraAutoOn(model, n)) { dirty = true; Logs.add("lora auto: $n 卸载（提示词无触发词）") }
         else changed.add(n to pct)
     }
-    // 未挂载的：触发词命中且勾选 → 自动挂载
+    // 未挂载的：触发词命中且勾选 → 自动挂载（触发词可带权重 FJ:1，中英文冒号均可；0.1～5 之外忽略权重用记忆值）
     val mounted = cur.map { it.first }.toSet()
     val rootDir: java.io.File = loraRoot(model)
     rootDir.listFiles()?.filter { it.isDirectory && it.name !in mounted }?.forEach { d ->
         val words = loraTrigger(d).split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
-        if (words.isNotEmpty() && words.any { p.contains(it) } && loraAutoOn(model, d.name)) {
-            dirty = true; changed.add(d.name to loraRememberedPct(model, d.name)); Logs.add("lora auto: ${d.name} 挂载（提示词含触发词）")
+        val hit = words.firstOrNull { p.contains(it) }
+        if (hit != null && loraAutoOn(model, d.name)) {
+            val w = promptWeightOf(prompt, hit)
+            val pct = ((w ?: loraRememberedPct(model, d.name)).coerceIn(10, 500))
+            dirty = true; changed.add(d.name to pct); Logs.add("lora auto: ${d.name} 挂载 ${pct}" + (if (w != null) "（提示词权重）" else "（提示词含触发词）"))
         }
     }
     if (dirty) setLoraListAuto(model, changed)
     return changed
+}
+
+/** 提示词里触发词后面的权重："FJ:1" / "FJ：0.8"（中英文冒号均可），0.1～5 之外返回 null（用已有/记忆值） */
+internal fun MainActivity.promptWeightOf(prompt: String, word: String): Int? {
+    val p = prompt.lowercase(); val w = word.lowercase()
+    var at = p.indexOf(w)
+    while (at >= 0) {
+        var j = at + w.length
+        while (j < p.length && p[j] == ' ') j++
+        if (j < p.length && (p[j] == ':' || p[j] == '：')) {
+            j++; while (j < p.length && p[j] == ' ') j++
+            var k = j; while (k < p.length && (p[k].isDigit() || p[k] == '.')) k++
+            val v = p.substring(j, k).toFloatOrNull()
+            if (v != null && v in 0.1f..5f) return Math.round(v * 100)
+        }
+        at = p.indexOf(w, at + 1)
+    }
+    return null
 }
 
 internal fun MainActivity.loraOf(model: String) = loraList(model).firstOrNull()?.let { File(loraRoot(model), it.first) }?.takeIf { it.isDirectory }

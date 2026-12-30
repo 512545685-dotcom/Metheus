@@ -213,7 +213,8 @@ internal fun MainActivity.generate(jobs: List<Job>) {
                 if (jobs[k].model == "klein" || jobs[k].model == "klein9") { if (makeKlein(root, qtok, prompt, steps, seed, w, h, k, count, tRun, jobs[k].loras, jobs[k].model)) made++; continue }
                 if (jobs[k].model == "zimage") { if (makeZImage(root, qtok, prompt, steps, seed, w, h, k, count, tRun, jobs[k].loras)) made++; continue }
                 if (jobs[k].model == "sdxl") { if (makeSdxl(root, prompt, steps, seed, w, h, k, count, tRun, jobs[k].loras)) made++; continue }
-                if (jobs[k].model == "moss") { val sc = loraAutoScan("moss", prompt); if (sc != jobs[k].loras) Logs.add("lora auto: " + sc.joinToString(", ") { "${it.first} ${it.second}" });
+                if (jobs[k].model == "moss") { val sc = loraAutoScan("moss", prompt)
+                    if (sc != jobs[k].loras) { Logs.add("lora auto: " + sc.joinToString(", ") { "${it.first} ${it.second}" }); runLoras = sc }   // 预览信息与实际一致
                     if (makeMoss(root, prompt, steps, seed, w, h, k, count, tRun, sc)) made++; continue }
                 val anima = jobs[k].model == "anima"
                 val sel = jobs[k].loras.mapNotNull { (n, p) -> File(root, "lora/${jobs[k].model}/$n").takeIf { it.isDirectory }?.let { it to p } }
@@ -795,7 +796,9 @@ internal fun MainActivity.deliver(bmp0: Bitmap, prompt: String, name: String, me
     // 单一副本：常驻放大开时原图暂不入历史（放大成功只留放大图；失败才补存原图）
     val always = prefs.getBoolean("upscale_always", false) && model != "yue"
     var f: File? = null
-    if (!always) { f = History.save(this, bmp, meta); if (f == null) return false; ApiServer.noteFile(f) }
+    if (!always) { f = History.save(this, bmp, meta); if (f == null) return false
+        if (prefs.getBoolean("auto_save", false)) export(f)   // 自动保存到系统相册（统一储存后导出点从 keep 移到这里）
+        ApiServer.noteFile(f) }
     if (always) {
         status(tr(R.string.upscaling_2x))
         val tUp = System.currentTimeMillis()
@@ -812,6 +815,7 @@ internal fun MainActivity.deliver(bmp0: Bitmap, prompt: String, name: String, me
             }.getOrDefault(meta)
             val upH = History.save(this, upBmp, upMeta)
             val done: File = upH ?: (History.save(this, bmp, meta) ?: return false)   // 放大图存失败：回退原图
+            if (prefs.getBoolean("auto_save", false)) export(done)
             f = done; ApiServer.noteFile(done)
             runOnUiThread { img.setImageBitmap(upBmp); lastBitmap = upBmp; lastFile = done; lastMeta = upMeta; addShot(done, upMeta); if (!running) buttons() }
             return true

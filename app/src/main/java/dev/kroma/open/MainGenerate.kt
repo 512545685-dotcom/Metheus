@@ -514,6 +514,7 @@ internal fun MainActivity.makeSdxl(root: File, prompt: String, steps0: Int, seed
         val pos = s + frac; val total = steps * n
         if (t1 == 0L && pos > 0f) { t1 = now; pos1 = pos }      // timed from the first piece: the text encoding before it is a one-off
         val left = if (t1 > 0 && pos - pos1 > 0.05f) ((now - t1) / (pos - pos1) * (steps - pos) / 1000).toLong() else 0L
+        ApiServer.bridgeEtaMs = if (left.isFinite() && left >= 0f) (left * 1000f).toLong() else null
         val done = (pos * n).toInt().coerceIn(0, total)
         val line = (if (count > 1) tr(R.string.picture, k + 1, count) else "") + tr(R.string.step_about_left, minOf(s + 1, steps), steps, done * 100 / total, leftStr(left))
         if (!stopRequested) status(line)

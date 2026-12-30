@@ -141,6 +141,7 @@ object ApiServer {
                         out.flush()
                     }
                 }
+                method == "POST" && path == "/lora-trigger" -> sendJson(out, saveLoraTriggerJson(ctx, body))
                 method == "POST" && path == "/generate" -> {
                     Logs.add("api: /generate received")
                     generate(ctx, out, body)
@@ -224,6 +225,42 @@ object ApiServer {
         }.toString()
     }
 
+    private fun readLoraTrigger(dir: File): String {
+        val f = File(dir, "info.json")
+        if (!f.isFile) return ""
+        return runCatching {
+            val o = JSONObject(f.readText())
+            if (o.has("trig")) o.optString("trig") else o.optJSONArray("triggers")?.optString(0).orEmpty()
+        }.getOrDefault("").trim()
+    }
+
+    private fun saveLoraTriggerJson(ctx: Context, body: ByteArray): String {
+        return runCatching {
+            val j = JSONObject(String(body, Charsets.UTF_8))
+            val name = j.optString("name").trim()
+            val trigger = j.optString("trigger").trim()
+            val act = MainActivity.instance
+            val model = j.optString("model").trim().takeIf { it.isNotEmpty() }
+                ?: act?.prefs?.getString("model", "")
+                ?: ctx.getSharedPreferences("kroma", Context.MODE_PRIVATE).getString("model", "")
+                ?: ""
+            if (name.isEmpty() || model.isEmpty()) {
+                return JSONObject().put("ok", false).put("error", "missing name or model").toString()
+            }
+            val targetDir = storageRoots(ctx)
+                .map { File(it, "lora/$model/$name") }
+                .firstOrNull { it.isDirectory }
+                ?: return JSONObject().put("ok", false).put("error", "lora dir not found").toString()
+            val infoFile = File(targetDir, "info.json")
+            val o = if (infoFile.isFile) runCatching { JSONObject(infoFile.readText()) }.getOrElse { JSONObject() } else JSONObject()
+            o.put("trig", trigger)
+            infoFile.writeText(o.toString())
+            JSONObject().put("ok", true).put("name", name).put("model", model).put("trigger", trigger).toString()
+        }.getOrElse { e ->
+            JSONObject().put("ok", false).put("error", e.message ?: "save failed").toString()
+        }
+    }
+
     private fun lorasJson(ctx: Context, requestedModel: String?): String {
         val act = MainActivity.instance
         val model = requestedModel?.trim()?.takeIf { it.isNotEmpty() }
@@ -231,6 +268,7 @@ object ApiServer {
             ?: ctx.getSharedPreferences("kroma", Context.MODE_PRIVATE).getString("model", "")
             ?: ""
         val loraMap = linkedMapOf<String, Boolean>()
+        val trigMap = linkedMapOf<String, String>()
         if (model.isNotBlank()) {
             storageRoots(ctx).forEach { filesRoot ->
                 val loraDir = File(filesRoot, "lora/$model")
@@ -241,6 +279,10 @@ object ApiServer {
                         if (name.isNotBlank()) {
                             val prev = loraMap[name]
                             loraMap[name] = (prev == true) || f.isDirectory
+                            if (f.isDirectory && trigMap[name].isNullOrEmpty()) {
+                                val t = readLoraTrigger(f)
+                                if (t.isNotEmpty()) trigMap[name] = t
+                            }
                         }
                     }
                 }
@@ -248,7 +290,12 @@ object ApiServer {
         }
         val arr = JSONArray()
         loraMap.entries.sortedBy { it.key.lowercase() }.forEach { (name, isDir) ->
-            arr.put(JSONObject().put("name", name).put("is_dir", isDir))
+            arr.put(
+                JSONObject()
+                    .put("name", name)
+                    .put("is_dir", isDir)
+                    .put("trigger", trigMap[name] ?: "")
+            )
         }
         return JSONObject().apply {
             put("model", model)

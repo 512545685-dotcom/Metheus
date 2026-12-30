@@ -141,6 +141,7 @@ object ApiServer {
                         out.flush()
                     }
                 }
+                method == "GET" && path == "/bridge.js" -> sendBridgeJs(ctx, out)
                 method == "POST" && path == "/lora-trigger" -> sendJson(out, saveLoraTriggerJson(ctx, body))
                 method == "POST" && path == "/generate" -> {
                     Logs.add("api: /generate received")
@@ -223,6 +224,20 @@ object ApiServer {
             put("models", installed)
             put("custom_models", customModels)
         }.toString()
+    }
+
+
+    private fun sendBridgeJs(ctx: Context, out: BufferedOutputStream) {
+        val f = File(Folders.modelsRoot(ctx), "bridge.js")
+        if (!f.isFile) {
+            val body = "console.warn('[云山谣桥接] 未找到 /sdcard/Download/Metheus/bridge.js');".toByteArray(Charsets.UTF_8)
+            val hdr = "HTTP/1.1 200 OK\r\nContent-Type: application/javascript; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nContent-Length: ${body.size}\r\n\r\n".toByteArray(Charsets.UTF_8)
+            out.write(hdr); out.write(body); out.flush()
+            return
+        }
+        val body = f.readBytes()
+        val hdr = "HTTP/1.1 200 OK\r\nContent-Type: application/javascript; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nContent-Length: ${body.size}\r\n\r\n".toByteArray(Charsets.UTF_8)
+        out.write(hdr); out.write(body); out.flush()
     }
 
     private fun readLoraTrigger(dir: File): String {

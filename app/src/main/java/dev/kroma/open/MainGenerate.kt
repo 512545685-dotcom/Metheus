@@ -258,6 +258,7 @@ internal fun MainActivity.generate(jobs: List<Job>) {
                     // one-off, and counting it made the first minutes read several minutes too long
                     if (d1 < 0 || done < d1) { t1 = System.currentTimeMillis(); d1 = done; runOnUiThread { bar.isIndeterminate = false; bar.max = total * 100 } }   // the first report seen, not done == 1: grouped reports or an img2img skip it (t1 stayed 0: millions of minutes)
                     val left = if (d1 >= 0 && done > d1) (System.currentTimeMillis() - t1) * (total - done) / (done - d1) / 1000 else 0L
+                    ApiServer.bridgeEtaMs = if (left > 0L) left * 1000L else null
                     // something on screen has to move the whole time or it looks hung: the percent and the
                     // seconds change with every piece, the bar with them
                     val line = (if (count > 1) tr(R.string.picture, k + 1, count) else "") +
@@ -385,6 +386,7 @@ internal fun MainActivity.makeKlein(root: File, qtok: QwenTok, prompt: String, s
             val done = i * nb + u
             if (d1 < 0 || done < d1) { t1 = System.currentTimeMillis(); d1 = done; runOnUiThread { bar.isIndeterminate = false; bar.max = total * 100 } }   // the first report seen, not done == 1: grouped reports or an img2img skip it (t1 stayed 0: millions of minutes)
             val left = if (d1 >= 0 && done > d1) (System.currentTimeMillis() - t1) * (total - done) / (done - d1) / 1000 else 0L
+            ApiServer.bridgeEtaMs = if (left > 0L) left * 1000L else null
             val line = (if (count > 1) tr(R.string.picture, k + 1, count) else "") + tr(R.string.step_about_left, i + 1, steps, done * 100 / total, leftStr(left))
             if (!stopRequested) status(line)
             runOnUiThread { bar.setProgress(done * 100, true) }
@@ -444,6 +446,7 @@ internal fun MainActivity.makeZImage(root: File, qtok: QwenTok, prompt: String, 
             val done = i * nb + u
             if (d1 < 0 || done < d1) { t1 = System.currentTimeMillis(); d1 = done; runOnUiThread { bar.isIndeterminate = false; bar.max = total * 100 } }   // the first report seen, not done == 1: grouped reports or an img2img skip it (t1 stayed 0: millions of minutes)
             val left = if (d1 >= 0 && done > d1) (System.currentTimeMillis() - t1) * (total - done) / (done - d1) / 1000 else 0L
+            ApiServer.bridgeEtaMs = if (left > 0L) left * 1000L else null
             val line = (if (count > 1) tr(R.string.picture, k + 1, count) else "") + tr(R.string.step_about_left, i + 1, n, done * 100 / total, leftStr(left))
             if (!stopRequested) status(line)
             runOnUiThread { bar.setProgress(done * 100, true) }
@@ -514,7 +517,7 @@ internal fun MainActivity.makeSdxl(root: File, prompt: String, steps0: Int, seed
         val pos = s + frac; val total = steps * n
         if (t1 == 0L && pos > 0f) { t1 = now; pos1 = pos }      // timed from the first piece: the text encoding before it is a one-off
         val left = if (t1 > 0 && pos - pos1 > 0.05f) ((now - t1) / (pos - pos1) * (steps - pos) / 1000).toLong() else 0L
-        ApiServer.bridgeEtaMs = if (left.isFinite() && left >= 0f) (left * 1000f).toLong() else null
+        ApiServer.bridgeEtaMs = if (left > 0L) left * 1000L else null
         val done = (pos * n).toInt().coerceIn(0, total)
         val line = (if (count > 1) tr(R.string.picture, k + 1, count) else "") + tr(R.string.step_about_left, minOf(s + 1, steps), steps, done * 100 / total, leftStr(left))
         if (!stopRequested) status(line)
@@ -575,6 +578,7 @@ internal fun MainActivity.makeMoss(root: File, prompt: String, steps0: Int, seed
             val done = i * nb + u
             if (d1 < 0 || done < d1) { t1 = System.currentTimeMillis(); d1 = done; runOnUiThread { bar.isIndeterminate = false; bar.max = total * 100 } }   // the first report seen, not done == 1: grouped reports or an img2img skip it (t1 stayed 0: millions of minutes)
             val left = if (d1 >= 0 && done > d1) (System.currentTimeMillis() - t1) * (total - done) / (done - d1) / 1000 else 0L
+            ApiServer.bridgeEtaMs = if (left > 0L) left * 1000L else null
             val line = (if (count > 1) tr(R.string.picture, k + 1, count) else "") + tr(R.string.step_about_left, i + 1, steps, done * 100 / total, leftStr(left))
             if (!stopRequested) status(line)
             runOnUiThread { bar.setProgress(done * 100, true) }
@@ -638,6 +642,7 @@ internal fun MainActivity.makeMage(root: File, qtok: QwenTok, prompt: String, se
         val done = i * nb + u
         if (d1 < 0 || done < d1) { t1 = System.currentTimeMillis(); d1 = done; runOnUiThread { bar.isIndeterminate = false; bar.max = total * 100 } }
         val left = if (d1 >= 0 && done > d1) (System.currentTimeMillis() - t1) * (total - done) / (done - d1) / 1000 else 0L
+        ApiServer.bridgeEtaMs = if (left > 0L) left * 1000L else null
         val line = (if (count > 1) tr(R.string.picture, k + 1, count) else "") + tr(R.string.step_about_left, i + 1, steps, done * 100 / total, leftStr(left))
         if (!stopRequested) status(line)
         runOnUiThread { bar.setProgress(done * 100, true) }

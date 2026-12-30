@@ -20,7 +20,6 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 object ApiServer {
-    @Volatile var bridgeGenStartMs: Long = 0L
     @Volatile var bridgeEtaMs: Long? = null
 
     const val DEFAULT_PORT = 8081
@@ -308,7 +307,8 @@ object ApiServer {
         latch = CountDownLatch(1)
         val t0 = System.currentTimeMillis()
         writeHead(out, "text/event-stream; charset=utf-8")
-        bridgeGenStartMs = System.currentTimeMillis(); bridgeEtaMs = null; sse(out, """{"type":"progress","step":0,"total_steps":${job.steps},"percent":0,"elapsed_ms":0,"eta_ms":null}""")
+        bridgeEtaMs = null
+        sse(out, """{"type":"progress","step":0,"total_steps":${job.steps},"percent":0,"elapsed_ms":0,"eta_ms":null}""")
         out.flush()
         act.runOnUiThread {
             runCatching { act.generate(listOf(job)) }
@@ -326,10 +326,13 @@ object ApiServer {
             val step = act.stepNow.coerceAtLeast(0)
             val pct = if (total > 0) (step * 100 / total).coerceIn(0, 99) else 0
             runCatching {
-                val elapsedMs = if (bridgeGenStartMs > 0L) (System.currentTimeMillis() - bridgeGenStartMs).coerceAtLeast(0L) else 0L; val etaJson = bridgeEtaMs?.toString() ?: "null"; sse(out, """{"type":"progress","step":$step,"total_steps":$total,"percent":$pct,"elapsed_ms":$elapsedMs,"eta_ms":$etaJson}""")
+                val elapsedMs = (System.currentTimeMillis() - t0).coerceAtLeast(0L)
+                val etaJson = bridgeEtaMs?.toString() ?: "null"
+                sse(out, """{"type":"progress","step":$step,"total_steps":$total,"percent":$pct,"elapsed_ms":$elapsedMs,"eta_ms":$etaJson}""")
                 out.flush()
             }
         }
+        bridgeEtaMs = null
         if (latch?.count == 1L) {
             Logs.add("api: generation timed out")
             runCatching {

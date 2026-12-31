@@ -1712,7 +1712,7 @@ open class MainActivity : Activity() {
         internal const val PICK_LORA = 41
         internal const val PICK_MODEL = 42
         internal const val PICK_META = 46
-        internal const val PICK_CHAT_IMG = 48
+        internal const val PICK_CHAT_IMG = 50
         internal const val PICK_ART = 47
         internal const val PICK_IMG_START = 45
         internal const val PICK_MOSS_REF = 49

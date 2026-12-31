@@ -223,7 +223,7 @@ object ChatStore {
     fun temp(ctx: Context): Float = p(ctx).getFloat("chat_temp", 0.8f)
     fun maxTokens(ctx: Context): Int = p(ctx).getInt("chat_max", 1024)
     fun tag(ctx: Context): String = p(ctx).getString("chat_tag", DEFAULT_TAG)?.takeIf { it.isNotBlank() } ?: DEFAULT_TAG
-    fun vision(ctx: Context): Boolean = p(ctx).getBoolean("chat_vision", false)
+    fun vision(ctx: Context): Boolean = p(ctx).getBoolean("chat_vision", true)
     fun stream(ctx: Context): Boolean = p(ctx).getBoolean("chat_stream", false)
     fun webSearch(ctx: Context): Boolean = p(ctx).getBoolean("chat_web", false)   // 发送时自动联网搜索（hex.38）
     /** 搜索源：0=必应（国内直连，无 key）1=DeepSeek 官方联网（Anthropic 兼容 web_search 服务端工具）2=关闭 */

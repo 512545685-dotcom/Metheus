@@ -250,7 +250,7 @@ internal fun MainActivity.chatDialog() {
                     if (conv === myConv) Toast.makeText(act, "联网搜索失败，按无搜索继续", Toast.LENGTH_SHORT).show()
                 }
             }
-            val msgs = ChatEngine.buildMessages(tpl, input, history, ChatStore.rounds(act), vars, imgs, ChatStore.vision(act))
+            val msgs = ChatEngine.buildMessages(tpl, input, history, ChatStore.rounds(act), vars, imgs, ChatStore.vision(act), ChatStore.tag(act))
             val reply = if (msgs == null) null
             else if (useStream) ChatEngine.cloudChatStream(act, msgs, { acc ->
                 runOnUiThread { if (dlg.isShowing && conv === myConv) setLive(acc) }
@@ -591,7 +591,7 @@ internal fun MainActivity.chatDialog() {
     previewPreset = { tpl ->
         runCatching {
             val hist = ChatEngine.roundsOf(conv.messages)
-            val msgs = ChatEngine.buildMessages(tpl, inEt.text.toString().trim(), hist, ChatStore.rounds(act), ChatStore.vars(act), emptyList(), false)
+            val msgs = ChatEngine.buildMessages(tpl, inEt.text.toString().trim(), hist, ChatStore.rounds(act), ChatStore.vars(act), emptyList(), false, ChatStore.tag(act))
             msgs?.toString(2) ?: "预设 JSON 无效，无法预览。"
         }.getOrElse { "预览失败：" + (it.message ?: it.javaClass.simpleName) }
     }
@@ -669,7 +669,7 @@ internal fun MainActivity.chatPresetsDialog(after: () -> Unit, preview: (String)
                 col.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { if (col.childCount > 0) topMargin = px(3) })
             }
             colBtn("预览") { chatPresetPreview(t.name, preview(t.msgs)) }
-            colBtn("编辑") { chatPresetEditDialog(t.id) { fill(); after() } }
+            colBtn("编辑") { chatPresetVisualEditDialog(t.id) { fill(); after() } }
             colBtn("删", red = true) {
                 AlertDialog.Builder(act).setTitle("删除预设")
                     .setMessage("确定删除「${t.name}」？删除后不可恢复。")
@@ -685,9 +685,178 @@ internal fun MainActivity.chatPresetsDialog(after: () -> Unit, preview: (String)
     }
     fill()
     d = AlertDialog.Builder(this).setTitle("系统预设")
-        .setView(ScrollView(this).apply { addView(column(box, button("新建预设") { chatPresetEditDialog(null) { fill(); after() } })) })
+        .setView(ScrollView(this).apply { addView(column(box, button("新建预设") { chatPresetVisualEditDialog(null) { fill(); after() } })) })
         .setNegativeButton(tr(R.string.close), null).show()
     d.window?.setBackgroundDrawable(round(CARD, 20))
+}
+
+/** 酒馆风格的可视化预设编辑器：条目独立开关、上下排序、增删改、一键切回高级 JSON */
+private fun MainActivity.chatPresetVisualEditDialog(id: String?, after: () -> Unit) {
+    val act = this
+    val old = id?.let { tid -> ChatStore.presets(act).firstOrNull { it.id == tid } }
+    val initTpl = old?.msgs?.takeIf { it.isNotEmpty() } ?: ChatStore.defaultPresetMsgs(ChatStore.tag(act))
+    val parsed = ChatEngine.parseTpl(initTpl)
+    if (parsed == null) {
+        Toast.makeText(act, "该预设 JSON 格式无效，已打开高级 JSON 编辑", Toast.LENGTH_LONG).show()
+        chatPresetEditDialog(id, after)
+        return
+    }
+    val items = parsed.toMutableList()
+    val nameEt = field(EditText(act).apply { setText(old?.name ?: ""); hint = "预设名称"; setSingleLine() })
+    val listBox = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(0, px(6), 0, px(4)) }
+    var d: AlertDialog? = null
+
+    fun refreshList() {
+        listBox.removeAllViews()
+        if (items.isEmpty()) listBox.addView(note("还没有条目，点下方「添加条目」。"))
+        items.forEachIndexed { idx, tm ->
+            val card = LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(px(8), px(6), px(6), px(6))
+                background = round(FIELD, 10)
+                alpha = if (tm.enabled) 1f else 0.55f
+            }
+            val toggle = TextView(act).apply {
+                text = if (tm.enabled) "✓" else "○"
+                textSize = 16f; gravity = Gravity.CENTER
+                setTextColor(if (tm.enabled) ACCENT else MUTED)
+                setPadding(px(4), px(4), px(8), px(4))
+                setOnClickListener {
+                    items[idx] = tm.copy(enabled = !tm.enabled)
+                    refreshList()
+                }
+            }
+            val roleTag = when (tm.meta) {
+                1 -> "HIST·上一轮"
+                2 -> "HIST·历史"
+                else -> tm.role.uppercase(Locale.getDefault())
+            }
+            val preview = when (tm.meta) {
+                1 -> "自动插入上一轮完整对话"
+                2 -> "自动插入更早 ${tm.content.removePrefix("=").ifEmpty { ChatStore.rounds(act).toString() }} 轮"
+                else -> tm.content.replace("\n", " ").take(48) + if (tm.content.length > 48) "…" else ""
+            }
+            val info = TextView(act).apply {
+                text = "${ChatEngine.tplItemLabel(tm)}  [$roleTag]\n$preview"
+                textSize = 12.5f; setTextColor(INK); maxLines = 3; ellipsize = TextUtils.TruncateAt.END
+                setOnClickListener {
+                    chatPresetItemEditDialog(tm) { updated -> items[idx] = updated; refreshList() }
+                }
+            }
+            val ops = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+            fun mini(label: String, red: Boolean = false, enabled: Boolean = true, on: () -> Unit) {
+                ops.addView(chatSmallBtn(label, on).apply {
+                    isEnabled = enabled; alpha = if (enabled) 1f else 0.35f
+                    if (red) setTextColor(Color.rgb(0xE5, 0x5B, 0x5B))
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    if (ops.childCount > 0) topMargin = px(2)
+                })
+            }
+            mini("↑", enabled = idx > 0) {
+                val tmp = items[idx - 1]; items[idx - 1] = items[idx]; items[idx] = tmp; refreshList()
+            }
+            mini("↓", enabled = idx < items.lastIndex) {
+                val tmp = items[idx + 1]; items[idx + 1] = items[idx]; items[idx] = tmp; refreshList()
+            }
+            mini("删", red = true) { items.removeAt(idx); refreshList() }
+            card.addView(toggle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            card.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            card.addView(ops, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = px(4) })
+            listBox.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                if (idx > 0) topMargin = px(5)
+            })
+        }
+    }
+    refreshList()
+
+    val addBtn = button("添加条目") {
+        val types = arrayOf("System 提示词", "User 消息", "Assistant 消息", "上一轮对话 (\$1)", "历史对话 (\$2)")
+        AlertDialog.Builder(act).setTitle("添加预设条目").setItems(types) { _, which ->
+            val fresh = when (which) {
+                0 -> ChatEngine.TplMsg("system", "", 0, "系统提示词", true)
+                1 -> ChatEngine.TplMsg("user", "\$0", 0, "用户消息", true)
+                2 -> ChatEngine.TplMsg("assistant", "", 0, "助手消息", true)
+                3 -> ChatEngine.TplMsg("", "", 1, "上一轮对话", true)
+                else -> ChatEngine.TplMsg("", ChatStore.rounds(act).toString(), 2, "历史对话", true)
+            }
+            chatPresetItemEditDialog(fresh) { added -> items.add(added); refreshList() }
+        }.setNegativeButton(tr(R.string.cancel), null).show()
+    }.apply { setTextSize(13f) }
+
+    val advBtn = button("高级 JSON 编辑") {
+        val list = ChatStore.presets(act).toMutableList()
+        val name = nameEt.text.toString().trim().ifEmpty { old?.name ?: "预设" }
+        val json = ChatEngine.serializeTpl(items)
+        val targetId = old?.id ?: ChatStore.newId()
+        if (old == null) list.add(ChatStore.Preset(targetId, name, json))
+        else list.replaceAll { if (it.id == old.id) ChatStore.Preset(it.id, name, json) else it }
+        ChatStore.savePresets(act, list, targetId)
+        d?.dismiss()
+        chatPresetEditDialog(targetId, after)
+    }.apply { setTextSize(12.5f) }
+
+    val tip = note("点左侧 ✓/○ 独立开关条目；点条目文字编辑内容；↑/↓ 调整发送顺序。内容里可用 \$0（本次输入）和 \$变量名，无需转义换行。", 11f)
+    d = AlertDialog.Builder(act).setTitle(if (old == null) "新建预设（可视化）" else "编辑预设（可视化）")
+        .setView(ScrollView(act).apply { addView(column(note("名称", 12f), nameEt, tip, listBox, addBtn, advBtn)) })
+        .setPositiveButton("保存", null)
+        .setNegativeButton(tr(R.string.cancel), null).show()
+    d.window?.setBackgroundDrawable(round(CARD, 20))
+    d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+        if (items.isEmpty()) {
+            Toast.makeText(act, "至少保留一条预设条目", Toast.LENGTH_SHORT).show()
+            return@setOnClickListener
+        }
+        val name = nameEt.text.toString().trim().ifEmpty { "预设" }
+        val json = ChatEngine.serializeTpl(items)
+        val list = ChatStore.presets(act).toMutableList()
+        if (old == null) list.add(ChatStore.Preset(ChatStore.newId(), name, json))
+        else list.replaceAll { if (it.id == old.id) ChatStore.Preset(it.id, name, json) else it }
+        ChatStore.savePresets(act, list, old?.id ?: list.last().id)
+        Toast.makeText(act, "预设已保存：$name", Toast.LENGTH_SHORT).show()
+        d.dismiss()
+        after()
+    }
+}
+
+private fun MainActivity.chatPresetItemEditDialog(item: ChatEngine.TplMsg, onSave: (ChatEngine.TplMsg) -> Unit) {
+    val act = this
+    val nameEt = field(EditText(act).apply { setText(item.name); hint = "条目名称（方便识别）"; setSingleLine() })
+    val isHist = item.meta == 2
+    val isLast = item.meta == 1
+    var role = item.role.ifEmpty { "system" }
+    val roles = arrayOf("system", "user", "assistant")
+    val roleBtn = button("角色：$role") {}.apply { setTextSize(13f) }
+    roleBtn.setOnClickListener {
+        AlertDialog.Builder(act).setTitle("选择角色").setItems(roles) { _, i ->
+            role = roles[i]; roleBtn.text = "角色：$role"
+        }.show()
+    }
+    val contentEt = field(EditText(act).apply {
+        setText(item.content.removePrefix("="))
+        hint = if (isHist) "携带的历史轮数（留空则用配置里的默认轮数）" else "条目内容（可直接换行，支持 \$0 / \$变量名）"
+        if (isHist) { setSingleLine(); inputType = InputType.TYPE_CLASS_NUMBER }
+        else { minLines = 6; gravity = Gravity.TOP; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE; setTextSize(13f) }
+    })
+    val col = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+    col.addView(note("条目名称", 12f)); col.addView(nameEt)
+    if (item.meta == 0) {
+        col.addView(roleBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = px(8) })
+    }
+    if (!isLast) {
+        col.addView(note(if (isHist) "历史轮数（默认留空）" else "提示词内容", 12f).apply { setPadding(0, px(8), 0, 0) })
+        col.addView(contentEt)
+    } else {
+        col.addView(note("此条目会在发送时自动展开为上一轮完整的 user / assistant 消息。", 12f).apply { setPadding(0, px(10), 0, 0) })
+    }
+    AlertDialog.Builder(act).setTitle("编辑条目")
+        .setView(ScrollView(act).apply { addView(col) })
+        .setPositiveButton("确定") { _, _ ->
+            val nm = nameEt.text.toString().trim()
+            val ct = if (isLast) "" else contentEt.text.toString()
+            onSave(item.copy(role = if (item.meta == 0) role else "", content = ct, name = nm))
+        }
+        .setNegativeButton(tr(R.string.cancel), null).show()
+        .also { it.window?.setBackgroundDrawable(round(CARD, 20)) }
 }
 
 private fun MainActivity.chatPresetEditDialog(id: String?, after: () -> Unit) {
@@ -899,7 +1068,7 @@ internal fun MainActivity.chatConfigDialog(after: () -> Unit) {
         "最大 tokens（当前 ${ChatStore.maxTokens(this)}）" to {
             chatNumForm("最大 tokens", ChatStore.maxTokens(this).toString()) { v -> p.edit().putInt("chat_max", v.toIntOrNull() ?: 1024).apply(); refresh() }
         },
-        "发送图片（视觉，需要模型支持）" to {
+        "发送图片（视觉，当前 ${if (ChatStore.vision(this)) "开" else "关"}）" to {
             val v = ChatStore.vision(this)
             AlertDialog.Builder(this).setMessage("开启后，消息里可以附图片，图片会随对话发送到上面配置的 LLM（无隐私保护）。\n\n当前：" + (if (v) "开" else "关"))
                 .setPositiveButton(if (v) "关闭" else "开启") { _, _ -> p.edit().putBoolean("chat_vision", !v).apply(); refresh() }

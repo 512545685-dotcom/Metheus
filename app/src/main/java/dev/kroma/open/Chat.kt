@@ -114,7 +114,8 @@ object ChatStore {
      * 默认预设：裸的 $1 / $2 单独占一个元素位（JSON 标准格式之外），发送时展开成真实的 user/assistant 消息流；
      * 轮数由 $2=N 指定（这里 =10）。
      */
-    fun defaultPresetMsgs(): String {
+    fun defaultPresetMsgs(tagName: String = DEFAULT_TAG): String {
+        val tg = tagName.trim().removePrefix("<").removeSuffix(">").ifEmpty { DEFAULT_TAG }
         val rules = "根据用户的描述和对话上下文，协助构思、完善和生成图像提示词。\n\n" +
             "创作与修改规则：\n" +
             "- 将用户的自然语言描述转化为具体、清晰、具有视觉表现力的图像内容。\n" +
@@ -123,7 +124,7 @@ object ChatStore {
             "- 对指代不明的内容，结合此前对话判断，不要反复询问已经明确的信息。\n" +
             "- 不要为了追求提示词长度而堆砌同义词、空洞形容词或无关细节。\n" +
             "- 可以正常讨论创意、分析构图、提出建议，不必每次回复都生成生图提示词。\n" +
-            "- 当用户明确要求生成或整理最终提示词时，输出可直接用于生图的完整内容，并使用 <lora_img>...</lora_img> 包裹。\n" +
+            "- 当用户明确要求生成或整理最终提示词时，输出可直接用于生图的完整内容，并使用 <$tg>...</$tg> 包裹。\n" +
             "- 每个独立画面使用一个标签。多个画面分别输出，不要合并成一个标签。\n" +
             "- 标签外的内容用于正常交流，不作为生图提示词执行。"
         return "[" + jmsg("system", rules) + ",\n" +
@@ -192,7 +193,7 @@ object ChatStore {
 
     // ── 独立的 LLM 配置（不与翻译模块共用）──
     fun cloudUrl(ctx: Context): String = (p(ctx).getString("chat_url", "https://api.openai.com/v1") ?: "https://api.openai.com/v1").trim().trimEnd('/').ifEmpty { "https://api.openai.com/v1" }
-    fun cloudKey(ctx: Context): String = p(ctx).getString("chat_key", "") ?: ""
+    fun cloudKey(ctx: Context): String = (p(ctx).getString("chat_key", "") ?: "").trim()
     fun cloudModel(ctx: Context): String = p(ctx).getString("chat_model", "gpt-4o-mini")?.ifEmpty { "gpt-4o-mini" } ?: "gpt-4o-mini"
     fun cloudExtra(ctx: Context): String = p(ctx).getString("chat_extra", "") ?: ""
 
@@ -229,7 +230,7 @@ object ChatStore {
     /** 搜索源：0=必应（国内直连，无 key）1=DeepSeek 官方联网（Anthropic 兼容 web_search 服务端工具）2=关闭 */
     fun searchSource(ctx: Context): Int = p(ctx).getInt("chat_search_src", 0)
     fun setSearchSource(ctx: Context, v: Int) = p(ctx).edit().putInt("chat_search_src", v).apply()
-    fun searchKey(ctx: Context): String = p(ctx).getString("chat_search_key", "") ?: ""
+    fun searchKey(ctx: Context): String = (p(ctx).getString("chat_search_key", "") ?: "").trim()
     fun searchUrl(ctx: Context): String = (p(ctx).getString("chat_search_url", "https://api.deepseek.com/anthropic/v1") ?: "https://api.deepseek.com/anthropic/v1").trim().trimEnd('/').ifEmpty { "https://api.deepseek.com/anthropic/v1" }
     fun keepConvs(ctx: Context): Int = p(ctx).getInt("chat_keep_convs", 5)
 }
@@ -264,7 +265,7 @@ object ChatEngine {
     }
 
     /** 模板元素：meta 0 = 普通消息（content 原文待展开）；1 = 裸 $1（上一轮 → 真实 user/assistant 消息）；2 = 裸 $2[=N]（更早 N 轮 → 真实消息流，content 存 N） */
-    data class TplMsg(val role: String, val content: String, val meta: Int)
+    data class TplMsg(val role: String, val content: String, val meta: Int, val name: String = "", val enabled: Boolean = true)
 
     /**
      * 解析预设模板（messages JSON 数组）为元素流。宽容处理：
@@ -317,17 +318,64 @@ object ChatEngine {
         val out = ArrayList<TplMsg>()
         for (pc in pieces) {
             when {
-                pc == "@@LAST@@" -> out.add(TplMsg("", "", 1))
-                pc.startsWith("@@HIST@@") -> out.add(TplMsg("", pc.removePrefix("@@HIST@@"), 2))
+                pc == "@@LAST@@" -> out.add(TplMsg("", "", 1, "上一轮对话", true))
+                pc.startsWith("@@HIST@@") -> out.add(TplMsg("", pc.removePrefix("@@HIST@@").removePrefix("="), 2, "历史对话", true))
                 else -> {
                     val o = runCatching { JSONObject(pc) }.getOrNull() ?: return null
-                    val role = o.optString("role")
-                    if (role.isEmpty()) return null
-                    out.add(TplMsg(role, o.optString("content", ""), 0))
+                    val meta = o.optInt("meta", 0)
+                    val enabled = o.optBoolean("enabled", true)
+                    val name = o.optString("name", "")
+                    if (meta == 1 || meta == 2) {
+                        out.add(TplMsg("", o.optString("content", "").removePrefix("="), meta, name.ifEmpty { if (meta == 1) "上一轮对话" else "历史对话" }, enabled))
+                    } else {
+                        val role = o.optString("role")
+                        if (role.isEmpty()) return null
+                        out.add(TplMsg(role, o.optString("content", ""), 0, name, enabled))
+                    }
                 }
             }
         }
         return out
+    }
+
+    /** 将可视化条目列表序列化回预设 JSON 数组文本（兼容旧格式：启用的裸 $1/$2 仍可被旧版读取）。 */
+    fun serializeTpl(items: List<TplMsg>): String {
+        val sb = StringBuilder("[")
+        items.forEachIndexed { idx, tm ->
+            if (idx > 0) sb.append(",\n")
+            val o = JSONObject()
+            if (tm.meta == 1 || tm.meta == 2) {
+                o.put("role", "meta").put("meta", tm.meta)
+                if (tm.name.isNotBlank()) o.put("name", tm.name)
+                if (tm.content.isNotBlank()) o.put("content", tm.content.removePrefix("="))
+                o.put("enabled", tm.enabled)
+                sb.append(o.toString())
+            } else {
+                o.put("role", tm.role.ifEmpty { "system" }).put("content", tm.content)
+                if (tm.name.isNotBlank()) o.put("name", tm.name)
+                if (!tm.enabled) o.put("enabled", false)
+                sb.append(o.toString())
+            }
+        }
+        sb.append("]")
+        return sb.toString()
+    }
+
+    /** 条目展示名称 */
+    fun tplItemLabel(tm: TplMsg): String = when (tm.meta) {
+        1 -> tm.name.ifBlank { "上一轮对话 (\$1)" }
+        2 -> {
+            val n = tm.content.removePrefix("=").trim()
+            tm.name.ifBlank { if (n.isNotEmpty()) "历史对话 (\$2=$n)" else "历史对话 (\$2)" }
+        }
+        else -> tm.name.ifBlank {
+            when (tm.role) {
+                "system" -> "系统提示词"
+                "user" -> "用户消息"
+                "assistant" -> "助手消息"
+                else -> tm.role
+            }
+        }
     }
 
     /** 展开一段 content 里的 $0/$1/$2[=N]/$名字/${名字}/$$（单次扫描、不递归；未定义变量原样保留）。 */
@@ -378,10 +426,10 @@ object ChatEngine {
      * 模板没有 user 元素时自动补一条本次输入。视觉开且有图时图片附在最后一条 user 消息上。
      */
     fun buildMessages(tpl: String, userInput: String, history: List<Round>, defaultRounds: Int,
-                      vars: Map<String, String>, imagePaths: List<String>, vision: Boolean): JSONArray? {
+                      vars: Map<String, String>, imagePaths: List<String>, vision: Boolean, tagName: String = ""): JSONArray? {
         val tmsgs = parseTpl(tpl) ?: return null
         var rounds = -1
-        for (tm in tmsgs) if (tm.meta == 0) {           // 字符串里的 $2=N
+        for (tm in tmsgs) if (tm.enabled && tm.meta == 0) {           // 字符串里的 $2=N
             val t = tm.content; var i = 0
             while (i < t.length - 1) {
                 if (t[i] == '$' && t[i + 1] == '2') {
@@ -392,7 +440,7 @@ object ChatEngine {
                 } else i++
             }
         }
-        for (tm in tmsgs) if (tm.meta == 2 && tm.content.isNotEmpty())   // 裸 $2=N 优先
+        for (tm in tmsgs) if (tm.enabled && tm.meta == 2 && tm.content.isNotEmpty())   // 裸 $2=N 优先
             rounds = tm.content.toInt().coerceIn(0, 99)
         if (rounds < 0) rounds = defaultRounds
         val last = history.lastOrNull()
@@ -401,16 +449,27 @@ object ChatEngine {
         val out = JSONArray()
         var hasUser = false
         fun put(role: String, content: String) { out.put(JSONObject().put("role", role).put("content", content)); if (role == "user") hasUser = true }
-        for (tm in tmsgs) when (tm.meta) {
-            1 -> last?.let { r ->
-                put("user", r.user.ifEmpty { "[图片]" })
-                if (r.assistant.isNotEmpty()) put("assistant", r.assistant)
+        val effTag = tagName.trim().removePrefix("<").removeSuffix(">")
+        for (tm in tmsgs) {
+            if (!tm.enabled) continue
+            when (tm.meta) {
+                1 -> last?.let { r ->
+                    put("user", r.user.ifEmpty { "[图片]" })
+                    if (r.assistant.isNotEmpty()) put("assistant", r.assistant)
+                }
+                2 -> for (r in earlier.takeLast(rounds)) {
+                    put("user", r.user.ifEmpty { "[图片]" })
+                    if (r.assistant.isNotEmpty()) put("assistant", r.assistant)
+                }
+                else -> {
+                    var txt = expandOne(tm.content, userInput, last, histText, vars)
+                    if (effTag.isNotEmpty() && effTag != ChatStore.DEFAULT_TAG) {
+                        txt = txt.replace("<${ChatStore.DEFAULT_TAG}>", "<$effTag>")
+                            .replace("</${ChatStore.DEFAULT_TAG}>", "</$effTag>")
+                    }
+                    put(tm.role, txt)
+                }
             }
-            2 -> for (r in earlier.takeLast(rounds)) {
-                put("user", r.user.ifEmpty { "[图片]" })
-                if (r.assistant.isNotEmpty()) put("assistant", r.assistant)
-            }
-            else -> put(tm.role, expandOne(tm.content, userInput, last, histText, vars))
         }
         if (out.length() == 0 || !hasUser) put("user", userInput)
         if (vision && imagePaths.isNotEmpty()) {

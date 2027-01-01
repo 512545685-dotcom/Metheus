@@ -1547,7 +1547,24 @@ open class MainActivity : Activity() {
     // (both stayed at the run's last value, and the memory at what it was when the screen was built)
     @Volatile private var onScreen = false
     private var idleAt = 0L
-    override fun onResume() { super.onResume(); onScreen = true }
+    override fun onResume() { super.onResume(); onScreen = true; saveBounds() }
+
+    /** 小窗边界：自由窗口/分屏里把当前 bounds 存下（8081 自愈拉起时用它恢复小窗，不再全屏弹出） */
+    internal fun saveBounds() {
+        runCatching {
+            val r = android.graphics.Rect()
+            if (!getWindow()!!.getDecorView().getGlobalVisibleRect(r)) return
+            val dm = resources.displayMetrics
+            if (r.width() in 1..(dm.widthPixels * 0.9).toInt() && r.height() >= 1) {
+                prefs.edit().putInt("win_l", r.left).putInt("win_t", r.top).putInt("win_r", r.right).putInt("win_b", r.bottom).apply()
+            }
+        }
+    }
+
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        if (isInMultiWindowMode) saveBounds()
+    }
     override fun onPause() { super.onPause(); onScreen = false }
     override fun onDestroy() {
         if (instance === this) instance = null   // mod

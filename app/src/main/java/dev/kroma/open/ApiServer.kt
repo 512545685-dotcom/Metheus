@@ -34,6 +34,8 @@ object ApiServer {
 
     /** 当前接口任务（null = 空闲）。只允许一个，和界面生成共用同一把锁（activity.running） */
     @Volatile private var active: MainActivity.Job? = null
+    @Volatile var phase: String = ""        // queued/encoding/refiner/modulations/sampling/decoding/saving
+    @Volatile var phaseDetail: String = ""  // e.g. "3/32"
     @Volatile private var lastFile: File? = null
     @Volatile private var lastError: String? = null
     private var latch: CountDownLatch? = null
@@ -76,6 +78,9 @@ object ApiServer {
 
     /** keep() 存下文件后调用：接口任务拿它作为结果 */
     fun noteFile(f: File) { if (active != null) { lastFile = f; doneAt = System.currentTimeMillis() } }
+
+    /** 阶段总线：生成链路各点调用，SSE 轮询循环里阶段变化才推事件（脚本浮窗的进度文案源） */
+    fun notePhase(p: String, detail: String = "") { if (active != null) { phase = p; phaseDetail = detail } }
     /** deliver 打包元数据时把 GenStats 的阶段耗时带给接口（complete 事件） */
     fun noteGen(gen: String?) { genInfo = gen }
 
@@ -186,7 +191,7 @@ object ApiServer {
         catch (e: Exception) { Logs.add("api: bad request: ${e.message}"); sseError(out, "bad request: ${e.message}"); return }
         if (job.prompt.isBlank()) { Logs.add("api: rejected empty prompt"); sseError(out, "empty prompt"); return }
 
-        active = job; lastFile = null; lastError = null; doneAt = 0; genInfo = null
+        active = job; lastFile = null; lastError = null; doneAt = 0; genInfo = null; phase = "queued"; phaseDetail = ""
         latch = CountDownLatch(1)
         val t0 = System.currentTimeMillis()
         writeHead(out, "text/event-stream; charset=utf-8")
@@ -196,8 +201,12 @@ object ApiServer {
         Logs.add("api: job started (model=${job.model}, ${job.w}×${job.h}, ${job.steps} steps)")
 
         val deadline = System.currentTimeMillis() + 30 * 60 * 1000L
+        var lastPhase = ""
         while (System.currentTimeMillis() < deadline) {
-            if (latch?.await(200, TimeUnit.MILLISECONDS) == true) break
+            if (latch?.await(500, TimeUnit.MILLISECONDS) == true) break
+            val ph = phase; val pd = phaseDetail
+            if (ph != lastPhase) { lastPhase = ph   // 阶段变化：推一条阶段事件（脚本浮窗文案源）
+                runCatching { sse(out, "{\"type\":\"phase\",\"phase\":\"$ph\",\"detail\":\"$pd\"}"); out.flush() } }
             val total = act.stepsNow.coerceAtLeast(job.steps)
             val step = act.stepNow.coerceAtLeast(0)
             val pct = if (total > 0) (step * 100 / total).coerceIn(0, 99) else 0

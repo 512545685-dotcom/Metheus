@@ -393,7 +393,7 @@ internal fun MainActivity.makeKlein(root: File, qtok: QwenTok, prompt: String, s
         }
     }
     if (stopRequested) { status(tr(R.string.stopped)); return false }
-    status(tr(R.string.decoding))
+    status(tr(R.string.decoding)); ApiServer.notePhase("decoding")
     val tVae = System.currentTimeMillis()
     val (bmp0, ownVae) = decodeFlux2(root, x0, gh, gw, vae).also { Logs.add("  vae ${System.currentTimeMillis() - tVae}ms") }
     // editing with one reference and "changed part only": the reference's own pixels wherever the edit left it about the same
@@ -452,7 +452,7 @@ internal fun MainActivity.makeZImage(root: File, qtok: QwenTok, prompt: String, 
         }
     }
     if (stopRequested) { status(tr(R.string.stopped)); return false }
-    status(tr(R.string.decoding))
+    status(tr(R.string.decoding)); ApiServer.notePhase("decoding")
     val tVae = System.currentTimeMillis()
     val bmp = ZImageGen.decode(x0, File(b, "vae"), w, h).also { Logs.add("  vae ${System.currentTimeMillis() - tVae}ms") }
     val meta = org.json.JSONObject().apply {
@@ -523,7 +523,7 @@ internal fun MainActivity.makeSdxl(root: File, prompt: String, steps0: Int, seed
     }
     val z = g.generate(ctx, y, h, seed, steps, cfg, w, onUnit) { _, _ -> stopRequested }
     if (z == null || stopRequested) { status(tr(R.string.stopped)); return false }
-    status(tr(R.string.decoding))
+    status(tr(R.string.decoding)); ApiServer.notePhase("decoding")
     val tVae = System.currentTimeMillis()
     val bmp = g.decode(z, h, w).also { Logs.add("  vae ${System.currentTimeMillis() - tVae}ms") }
     val meta = org.json.JSONObject().apply {
@@ -583,7 +583,8 @@ internal fun MainActivity.makeMoss(root: File, prompt: String, steps0: Int, seed
         val tok = File(b, "tok"); val qte = File(b, "qte")
         // 编码进度上屏：层 d/32 + 已用秒（之前只显示"准备中"像卡死）
         val teT0 = System.currentTimeMillis()
-        fun teStatus(d: Int, n: Int) { runOnUiThread { if (!stopRequested) status(tr(R.string.encoding_prompt, d, n, (System.currentTimeMillis() - teT0) / 1000)) } }
+        fun teStatus(d: Int, n: Int) { runOnUiThread { if (!stopRequested) status(tr(R.string.encoding_prompt, d, n, (System.currentTimeMillis() - teT0) / 1000)) }
+            ApiServer.notePhase("encoding", "$d/$n") }
         val pids = MossText.ids(tok, prompt); val (hid, t) = MossText.hidden(qte, pids, { Logs.add(it) }) { d, n -> teStatus(d, n) }
         val nids = if (tune.usesCfg) MossText.ids(tok, tune.negative) else IntArray(0)
         val neg = if (tune.usesCfg) MossText.hidden(qte, nids, { Logs.add(it) }) { d, n -> teStatus(d, n) } else null
@@ -611,6 +612,7 @@ internal fun MainActivity.makeMoss(root: File, prompt: String, steps0: Int, seed
     if (stopRequested) { status(tr(R.string.stopped)); return false }
     status(tr(R.string.decoding))
     val tVae = System.currentTimeMillis()
+    ApiServer.notePhase("decoding")
     val bmp = MossGen.decode(x0, gh, gw, File(b, "vae")).also { Logs.add("  vae ${System.currentTimeMillis() - tVae}ms"); GenStats.stage("vae", System.currentTimeMillis() - tVae) }
     val meta = org.json.JSONObject().apply {
         put("model", modelName(chip!!, "moss", weightFmt("moss"))); put("model_id", "moss"); put("app", "Metheus-Qing"); put("ai_generated", true)

@@ -147,6 +147,7 @@ class MossGen(private val dir: File, private val log: (String) -> Unit = {}) : A
             val no = LongArray(8) { i -> shapes["$p.${i / 4}.${listOf("norm1", "q_norm", "k_norm", "norm2")[i % 4]}.weight"]!!.second }
             val out = FloatArray(t * D); val t0 = android.os.SystemClock.uptimeMillis()
             val r = Engine.mossRefine(aux, hidden, t, wo, bo, no, ph, out)
+            ApiServer.notePhase("refiner")
             if (r == 0 && out.all { it.isFinite() }) { log("moss: refiner on the engine, $t rows, ${android.os.SystemClock.uptimeMillis() - t0} ms"); if (key != null) rcachePut("$key|$t", out); return out }
             log("moss: engine refiner ${if (r == 0) "gave non-finite values" else "failed ($r)"}, the CPU path instead")
         }.onFailure { log("moss: engine refiner skipped (${it.message}), the CPU path instead") }

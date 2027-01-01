@@ -1,5 +1,12 @@
 # Changes in this fork
 
+## 0.13.2-hex.49（适配 LittleWhiteBox + 只收提示词模式对 ComfyUI 插件生效 + MOSS 显式 LoRA）
+
+- **LittleWhiteBox（小白X）兼容**：它的 `/system_stats`、`/object_info`（`CheckpointLoaderSimple.ckpt_name` 模型列表、`KSampler` 采样器/调度器）、`POST /prompt`、`GET /history`（全量查询）、`/view` 都已在 8081 上就绪；输出节点除 `SaveImage` 外也接受 `PreviewImage`（小白X 默认工作流用它）。连接超时是客户端设置问题（地址用了 `https://`，8081 是明文 HTTP；超时填了 100ms，小于它自己的下限 10000ms）。
+- **只收提示词模式提前到提取正/负文本后立即生效**：ComfyUI `/prompt`（栢宝绘、小白X 等）在 `api_prompt_only` 打开时不再校验模型链/尺寸/denoise/batch 等参数，只取两段文本；模型、步数、尺寸、种子、LoRA、采样器、CFG 全部按 App 内设置。文本仍走关键词提示词模板展开与「按提示词里的比例」识别。
+- **MOSS 的显式 LoRA 生效**：`Job.explicitLoras` 标记请求给的 LoRA（8081 `loras` 或 ComfyUI 工作流的 `LoraLoader`/`LoraLoaderModelOnly`）；MOSS 生图时显式列表优先（此前被激活词自动扫描覆盖），没显式时仍按提示词激活词自动挂/卸。
+- ComfyUI 工作流里的 LoRA 名字若一个都匹配不到 App 该模型的 LoRA 目录，回落到 App 当前挂载。
+
 ## 0.13.2-hex.48（适配 ST-BaiBai-Image 柏宝绘：模型列表 + 简易工作流）
 
 - **`/object_info` 补齐 BaiBai 配置页需要的节点清单**：`CheckpointLoaderSimple.ckpt_name`、`UNETLoader.unet_name`、`UnetLoaderGGUF.unet_name`、`VAELoader.vae_name`、`CLIPLoader.clip_name`、`DualCLIPLoader.clip_name1/2`、`LoraLoader.lora_name`、`KSampler.sampler_name/scheduler`（还有 `EmptySD3LatentImage`/`EmptyFlux2LatentImage`/`FluxGuidance`/`ModelSamplingAuraFlow` 等节点描述）。

@@ -1620,7 +1620,7 @@ open class MainActivity : Activity() {
     data class Job(val prompt: String, val steps: Int, val seed: Long?, val w: Int, val h: Int, val model: String = "krea",
                    val loras: List<Pair<String, Int>> = emptyList(), val raw: String? = null, val format: String = "rgb",
                    val sampler: String? = null, val scheduler: String? = null,
-                   val negative: String? = null, val cfg: Float? = null)
+                   val negative: String? = null, val cfg: Float? = null, val explicitLoras: Boolean = false)
 
     internal var loraRefill: (() -> Unit)? = null
     internal var dlRow: android.widget.LinearLayout? = null

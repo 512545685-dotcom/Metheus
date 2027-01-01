@@ -359,7 +359,7 @@ object ApiServer {
         // 关键词自动展开与界面共用同一套函数（对当前模型系列的全部模板生效）；不设长度上限
         val expanded = act.expandPromptFor(model, rawPrompt)
         return MainActivity.Job(expanded, steps, seed, w, h, model, loras, raw = rawPrompt,
-            format = format, sampler = reqSampler, scheduler = reqSched, negative = neg, cfg = cfg)
+            format = format, sampler = reqSampler, scheduler = reqSched, negative = neg, cfg = cfg, explicitLoras = reqLoras != null)
     }
 
     /** aspect_ratio "w:h" → (w, h)：App 常用比例直接用 App 自己的档位（sizeOf 已按模型上限处理）；其它按长边 1344、16 的倍数换算 */
@@ -405,7 +405,7 @@ object ApiServer {
         JSONObject().put("error", JSONObject().put("type", "prompt_outputs_failed_validation").put("message", message).put("details", message))
             .put("node_errors", nodeErrors).toString()
 
-    /** 沿 SaveImage → VAEDecode → KSampler → (CLIPTextEncode×2 / EmptyLatentImage / CheckpointLoaderSimple) 反向收集参数 */
+    /** 沿输出节点 → VAEDecode → KSampler → (CLIPTextEncode×2 / EmptyLatentImage / 模型加载节点) 反向收集参数 */
     private fun parseWorkflow(act: MainActivity, graph: JSONObject): ComfySpec {
         val errs = JSONObject()
         fun cls(id: String): String = graph.optJSONObject(id)?.optString("class_type", "") ?: ""
@@ -418,25 +418,24 @@ object ApiServer {
         }
         fun fail(id: String, type: String, msg: String): Nothing { nodeErr(id, type, msg); throw ComfyFail(errs, msg) }
 
-        val saves = ArrayList<String>()
-        graph.keys().forEach { if (cls(it) == "SaveImage") saves.add(it) }
-        if (saves.isEmpty()) {
-            errs.put("_output", JSONObject().put("errors", JSONArray().put(JSONObject().put("type", "no_output").put("message", "simple workflow needs a SaveImage node"))))
-            throw ComfyFail(errs, "no SaveImage node")
+        // 输出节点：SaveImage 优先；没有就接受 PreviewImage（LittleWhiteBox 的默认工作流）
+        val saves = ArrayList<String>(); val previews = ArrayList<String>()
+        graph.keys().forEach { when (cls(it)) { "SaveImage" -> saves.add(it); "PreviewImage" -> previews.add(it) } }
+        val outs = if (saves.isNotEmpty()) saves else previews
+        if (outs.isEmpty()) {
+            errs.put("_output", JSONObject().put("errors", JSONArray().put(JSONObject().put("type", "no_output").put("message", "simple workflow needs a SaveImage (or PreviewImage) node"))))
+            throw ComfyFail(errs, "no output node")
         }
-        if (saves.size > 1) saves.drop(1).forEach { fail(it, "unsupported_node", "only one SaveImage is supported") }
-        val saveId = saves[0]
+        if (outs.size > 1) outs.drop(1).forEach { fail(it, "unsupported_node", "only one SaveImage/PreviewImage is supported") }
+        val saveId = outs[0]
         val saveIn = inputs(saveId) ?: JSONObject()
         val prefix = saveIn.optString("filename_prefix", "Kroma")
-        val decId = link(saveIn.opt("images")) ?: fail(saveId, "missing_input", "SaveImage.images is not linked")
+        val decId = link(saveIn.opt("images")) ?: fail(saveId, "missing_input", "images is not linked")
         if (cls(decId) != "VAEDecode") fail(decId, "unsupported_node", "expected VAEDecode, got ${cls(decId)}")
         val decIn = inputs(decId) ?: JSONObject()
         val ksId = link(decIn.opt("samples")) ?: fail(decId, "missing_input", "VAEDecode.samples is not linked")
         if (cls(ksId) != "KSampler") fail(ksId, "unsupported_node", "expected KSampler (simple workflow), got ${cls(ksId)}")
         val ks = inputs(ksId) ?: JSONObject()
-        val latId = link(ks.opt("latent_image")) ?: fail(ksId, "missing_input", "KSampler.latent_image is not linked")
-        val latCls = cls(latId)
-        if (latCls !in setOf("EmptyLatentImage", "EmptySD3LatentImage", "EmptyFlux2LatentImage")) fail(latId, "unsupported_node", "expected an Empty*LatentImage node, got $latCls")
 
         // 正向/负向：可经 FluxGuidance 包装再进 CLIPTextEncode（BaiBai 的 Flux 简易模板）
         fun textEnd(id0: String): String {
@@ -453,6 +452,13 @@ object ApiServer {
         val negId = link(ks.opt("negative"))
         val positive = textEnd(posId)
         val negative = if (negId != null) textEnd(negId) else ""
+
+        // 只收提示词模式：两段文本到手就够了，其余字段（模型/尺寸/步数/denoise…）全部忽略，用 App 内设置
+        if (act.prefs.getBoolean("api_prompt_only", false)) return ComfySpec(promptOnlyJob(act, positive, negative.ifEmpty { null }, "rgb"), saveId, prefix)
+
+        val latId = link(ks.opt("latent_image")) ?: fail(ksId, "missing_input", "KSampler.latent_image is not linked")
+        val latCls = cls(latId)
+        if (latCls !in setOf("EmptyLatentImage", "EmptySD3LatentImage", "EmptyFlux2LatentImage")) fail(latId, "unsupported_node", "expected an Empty*LatentImage node, got $latCls")
 
         // 模型链：KSampler.model → ModelSamplingAuraFlow / LoraLoader(ModelOnly) → CheckpointLoaderSimple / UNETLoader / UnetLoaderGGUF
         var cur = link(ks.opt("model")) ?: fail(ksId, "missing_input", "KSampler.model is not linked")
@@ -482,7 +488,7 @@ object ApiServer {
         if (batch != 1) fail(latId, "unsupported_batch", "batch_size must be 1 (got $batch)")
         val denoise = ks.optDouble("denoise", 1.0)
         if (!denoise.isFinite() || denoise < 0.999) fail(ksId, "unsupported_denoise", "img2img (denoise < 1) is not supported: $denoise")
-        if (act.prefs.getBoolean("api_prompt_only", false)) return ComfySpec(promptOnlyJob(act, positive, negative.ifEmpty { null }, "rgb"), saveId, prefix)
+
         val currentModel = (act.prefs.getString("model", "") ?: "").ifEmpty { "krea" }
         val model = comfyModel(modelKey, currentModel)
         val steps = ks.optInt("steps", 0).takeIf { it > 0 } ?: (act.stepsUi.takeIf { it > 0 } ?: act.prefs.getInt("steps", 8))
@@ -497,13 +503,15 @@ object ApiServer {
         val cfg = if (cfgIn.isFinite() && cfgIn > 0) cfgIn.toFloat() else null
         val sampler = comfySampler(ks.optString("sampler_name", ""))
         val sched = comfySched(ks.optString("scheduler", ""))
-        // 工作流里的 LoRA（简易模板的 LoraLoaderModelOnly/LoraLoader）：名字命中 App 该模型的 LoRA 目录就挂上，否则忽略
-        val loras = if (wfLoras.isEmpty()) act.loraList(model) else wfLoras.mapNotNull { (raw, st) ->
+        // 工作流里的 LoRA（简易模板的 LoraLoaderModelOnly/LoraLoader）：名字命中 App 该模型的 LoRA 目录就挂上；
+        // 一个都没命中（或本来就没写）就用 App 当前挂载
+        val mapped = wfLoras.mapNotNull { (raw, st) ->
             val name = raw.removeSuffix(".safetensors").removeSuffix(".sft")
             if (File(act.models.root, "lora/$model/$name").isDirectory) name to (st * 100).toInt().coerceIn(0, 200) else null
         }
+        val loras = if (mapped.isEmpty()) act.loraList(model) else mapped
         return ComfySpec(MainActivity.Job(act.expandPromptFor(model, positive), steps, seed, w, h, model, loras, raw = positive,
-            format = "rgb", sampler = sampler, scheduler = sched, negative = negative, cfg = cfg), saveId, prefix)
+            format = "rgb", sampler = sampler, scheduler = sched, negative = negative, cfg = cfg, explicitLoras = mapped.isNotEmpty()), saveId, prefix)
     }
 
     private fun comfyModel(ckpt: String, current: String): String {

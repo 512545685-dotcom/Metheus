@@ -214,7 +214,9 @@ internal fun MainActivity.generate(jobs: List<Job>) {
                 if (jobs[k].model == "klein" || jobs[k].model == "klein9") { if (makeKlein(root, qtok, prompt, steps, seed, w, h, k, count, tRun, jobs[k].loras, jobs[k].model)) made++; continue }
                 if (jobs[k].model == "zimage") { if (makeZImage(root, qtok, prompt, steps, seed, w, h, k, count, tRun, jobs[k].loras)) made++; continue }
                 if (jobs[k].model == "sdxl") { if (makeSdxl(root, prompt, steps, seed, w, h, k, count, tRun, jobs[k].loras)) made++; continue }
-                if (jobs[k].model == "moss") { val sc = loraAutoScan("moss", prompt)
+                if (jobs[k].model == "moss") {
+                    // 请求显式给了 LoRA（8081 loras / ComfyUI 工作流的 LoraLoader）→ 用请求的；否则照常按激活词自动挂/卸
+                    val sc = if (jobs[k].explicitLoras) jobs[k].loras else loraAutoScan("moss", prompt)
                     if (sc != jobs[k].loras) { Logs.add("lora auto: " + sc.joinToString(", ") { "${it.first} ${it.second}" }); runLoras = sc }   // 预览信息与实际一致
                     if (makeMoss(root, prompt, steps, seed, w, h, k, count, tRun, sc)) made++; continue }
                 val anima = jobs[k].model == "anima"

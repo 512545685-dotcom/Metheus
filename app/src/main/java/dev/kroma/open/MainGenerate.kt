@@ -369,6 +369,7 @@ internal fun MainActivity.makeKlein(root: File, qtok: QwenTok, prompt: String, s
         if (mine.isNotEmpty()) { g.loraSet = LoraSet.write(File(b, ".set.txt"), mine); Logs.add("lora " + mine.joinToString(", ") { "${it.first.name} ${(it.second * 100).toInt()}" }) }
         val t0 = System.currentTimeMillis()
         Logs.add("  klein: $tune")
+        ApiServer.notePhase("encoding")
         val ids = KleinGen.promptIds(qtok, prompt); val ctx = g.context(File(b, "kte"), ids)
         val negIds = if (tune.usesCfg) KleinGen.promptIds(qtok, tune.negative) else null; val negCtx = negIds?.let { g.context(File(b, "kte"), it) }
         Logs.add("  text ${ids.size} tokens · ${(System.currentTimeMillis() - t0) / 1000.0}s · " + ctx.let { c -> var bad = 0; var mx = 0f; for (v in c) { if (!v.isFinite()) bad++ else if (kotlin.math.abs(v) > mx) mx = kotlin.math.abs(v) }; "ctx max|x| %.2f · NaN/inf $bad of ${c.size}".format(mx) })
@@ -586,6 +587,7 @@ internal fun MainActivity.makeMoss(root: File, prompt: String, steps0: Int, seed
         val teT0 = System.currentTimeMillis()
         fun teStatus(d: Int, n: Int) { runOnUiThread { if (!stopRequested) status(tr(R.string.encoding_prompt, d, n, (System.currentTimeMillis() - teT0) / 1000)) }
             ApiServer.notePhase("encoding", "$d/$n") }
+        ApiServer.notePhase("encoding")   // 显式起点：编码阶段立即标记（回调可能一闪而过，轮询 500ms 才看一眼）
         val pids = MossText.ids(tok, prompt); val (hid, t) = MossText.hidden(qte, pids, { Logs.add(it) }) { d, n -> teStatus(d, n) }
         val nids = if (tune.usesCfg) MossText.ids(tok, tune.negative) else IntArray(0)
         val neg = if (tune.usesCfg) MossText.hidden(qte, nids, { Logs.add(it) }) { d, n -> teStatus(d, n) } else null
@@ -604,6 +606,7 @@ internal fun MainActivity.makeMoss(root: File, prompt: String, steps0: Int, seed
         val from = if (ready == null || imgFit() && mask != null) 0 else Math.round(steps * (100 - dn) / 100f).coerceIn(0, steps - 1)
         started = ready != null
         if (ready != null) Logs.add("img2img: change $dn%, from step ${from + 1}/$steps" + (if (mask != null) ", mask ${"%.0f".format(mask.average() * 100)}%" else "") + if (imgFit()) ", fit" else "")
+        ApiServer.notePhase("sampling")
         g.generateFlow(hid, t, neg?.first, neg?.second ?: 0, gh, gw, seed, Sched.forSampler(tune.sampler, steps, tune.shift, tune.scheduler), tune.sampler,
             tune.cfg.toFloat(), { stopRequested }, preview, ready?.latent, from, mask, onStep,
             refineKey = pids.joinToString(","), negRefineKey = if (tune.usesCfg) nids.joinToString(",") else null)

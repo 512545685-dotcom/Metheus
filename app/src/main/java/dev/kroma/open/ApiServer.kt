@@ -210,7 +210,7 @@ object ApiServer {
             val total = act.stepsNow.coerceAtLeast(job.steps)
             val step = act.stepNow.coerceAtLeast(0)
             val pct = if (total > 0) (step * 100 / total).coerceIn(0, 99) else 0
-            runCatching { sse(out, """{"type":"progress","step":$step,"total_steps":$total,"percent":$pct}"""); out.flush() }
+            runCatching { sse(out, """{"type":"progress","step":$step,"total_steps":$total,"percent":$pct,"phase":"$ph"}"""); out.flush() }
         }
         if (latch?.count == 1L) {   // 超时
             Logs.add("api: generation timed out")

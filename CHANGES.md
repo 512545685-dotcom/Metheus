@@ -8,7 +8,8 @@
 
 - **8081 阶段总线**：SSE 新增 `phase` 事件与 progress 事件里的 `phase` 字段——queued/encoding(d/n)/refiner/modulations/sampling/decoding/saving 全链路阶段可见（此前只有 DiT 步数）
 - **轮询间隔 200ms → 500ms**，阶段变化才推 phase 事件（不刷屏）
-- 挂点：文本编码（teStatus 的 d/n）、MOSS refiner、Anima Adaln 调制计算、各模型 VAE 解码、History.save 前
+- 挂点：文本编码（teStatus 的 d/n）、MOSS refiner、Anima Adaln 调制计算、各模型 VAE 解码、History.save 前、krea/anima 主链路（sampling/decoding——补齐此前 krea 生图 phase 停在 queued 的问题）
+- 脚本 v8.0 修订：主页头部标题改 v8.0；端口地址项挪到「图廊画册管理 → ⚙️ 系统维护与设置」
 - 配套**酒馆助手脚本 v8.0**：浮窗文案按阶段实时显示（已入队，排队中…/编码 3/32…/图片生成中…/解码中…）；**端口调用地址可配置**——入口在「图廊画册管理 → ⚙️ 系统维护与设置」（默认 127.0.0.1:8081，输入即存，事件委托全局生效）
 
 ## 0.13.2-hex.44（追加上游 0.13.2，选择性同步）

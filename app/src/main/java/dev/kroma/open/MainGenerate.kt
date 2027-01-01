@@ -281,6 +281,7 @@ internal fun MainActivity.generate(jobs: List<Job>) {
                 val from = if (init == null || (imgFit() && mask != null)) 0 else Math.round(steps * (100 - dn) / 100f).coerceIn(0, steps - 1)
                 if (init != null) Logs.add("img2img: change $dn%, from step ${from + 1}/$steps" + (if (mask != null) ", mask ${"%.0f".format(mask.average() * 100)}%" else "") + if (imgFit()) ", fit" else "")
                 run0 = from
+                ApiServer.notePhase("sampling")
                 val x = if (anima) ag!!.generate(prompt, qtok, steps, seed, preview, onUnit, Advanced.tuning("anima"), init, from, mask) { _, _ -> }
                         else kg!!.generate(prompt, qtok, steps, seed, preview, onUnit, init, from, mask,
                             Advanced.tuning("krea").takeIf { Advanced.on || Advanced.runSampler != null || Advanced.runScheduler != null }) { _, _ -> }
@@ -289,7 +290,7 @@ internal fun MainActivity.generate(jobs: List<Job>) {
                 // a stopped run keeps the denoised estimate once it is past half way; earlier it is still a blur
                 val xs = if (!stopRequested) x else (ag?.lastX0 ?: kg?.lastX0)?.takeIf { doneSteps * 2 >= steps }
                 if (xs == null) { status(tr(R.string.stopped_nothing_saved_under_half)); break }
-                status(tr(R.string.decoding)); graphView?.let { it.active = "vae"; it.progress = -1f }
+                status(tr(R.string.decoding)); ApiServer.notePhase("decoding"); graphView?.let { it.active = "vae"; it.progress = -1f }
                 val bmp = KreaGen.decode(root, xs, h / 8, w / 8)
                 run {
                     val bw = bmp.width; val bh = bmp.height; val step = maxOf(1, minOf(bw, bh) / 64)

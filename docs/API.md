@@ -9,8 +9,9 @@ App 启动后会在本机回环地址开一个 HTTP 服务：
 http://127.0.0.1:8081
 ```
 
-- 只绑定 `127.0.0.1`，局域网/外网访问不到；
-- 默认端口 **8081**，可在 **设置 → 接口端口** 修改（1024–65535，保存后自动重启服务）；
+- 默认只绑定 `127.0.0.1`（本机）；打开 **设置 → 局域网内其它设备也能连接**（pref `api_lan`）后监听 `0.0.0.0`，同一 Wi-Fi 下别的设备也能连（无密码）；
+- 默认端口 **8081**，可在 **设置 → 接口端口**（pref `api_port`，1024–65535）修改，保存后自动重启服务；**所有端点（含 ComfyUI 兼容端点）都跟随这个端口**；
+- 所有响应带 `Access-Control-Allow-Origin: *`，`OPTIONS` 预检返回 204（允许 `GET, POST, OPTIONS` 和任意请求头），浏览器页面可直接调用；
 - 生成复用 App 的生成流程，参数没给时用 App 当前设置。
 
 ## 1. 前提
@@ -24,10 +25,12 @@ http://127.0.0.1:8081
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/`、`/status` | 状态 JSON |
+| GET | `/`、`/health`、`/status` | 状态 JSON |
 | GET | `/props` | App 当前参数 |
-| POST | `/generate` | 生图，SSE 流式返回 |
+| POST | `/generate` | 生图，SSE 流式返回（§3、§4） |
 | GET | `/last.png` | 上一张生成结果（PNG 原图） |
+| POST | `/prompt`、`/interrupt`、`/queue` | ComfyUI 兼容（§6） |
+| GET | `/history`、`/history/{id}`、`/view`、`/queue`、`/system_stats`、`/object_info` | ComfyUI 兼容（§6） |
 | OPTIONS | 任意 | 204 + CORS 头 |
 
 ### `/status`
@@ -36,7 +39,7 @@ http://127.0.0.1:8081
 {
   "status": "ok",
   "app": "Metheus-Qing",
-  "version": "0.12.0-hex.19",
+  "version": "0.13.2-hex.50",
   "port": 8081,
   "lan": false,
   "activity": true,
@@ -55,6 +58,8 @@ http://127.0.0.1:8081
   "height": 1024
 }
 ```
+
+`model` 是 App 当前模型 id；`steps` 读界面步数滑块的实时值；`width`/`height` 是 App 当前尺寸。
 
 ## 3. `POST /generate`
 
@@ -78,7 +83,7 @@ http://127.0.0.1:8081
 
 尺寸写法优先级：**提示词里的比例**（需 App 端开关，见下）> `width`+`height` > `aspect_ratio` > `size` > App 当前分辨率。
 
-**极简**：只给 `prompt`，其余全部继承 App 当前设置。
+**极简**：只给 `prompt`，其余全部继承 App 当前设置。不认识的字段（`denoise_strength`、`show_diffusion_process` 等）一律忽略；`loras`、`negative_prompt`、`cfg` 等给了才对本张生效（出图后清掉，不改 App 设置）。
 
 ### 提示词比例识别与 `resolution_sum`
 
@@ -101,13 +106,23 @@ curl -N -s -X POST http://127.0.0.1:8081/generate \
 
 ## 4. 响应（SSE）
 
-`Content-Type: text/event-stream`，每条 `data: <json>`，事件之间空行。
+`Content-Type: text/event-stream`，每条 `data: <json>`，事件之间空行。服务端每 500ms 轮询一次进度；30 分钟没出图返回 `error: timeout after 30 minutes`。开头的第一条固定是 `{"type":"progress","step":0,"total_steps":N,"percent":0}`。
 
-### progress
+### phase（阶段变化 / 细节变化时推送）
 
 ```json
-{"type":"progress","step":4,"total_steps":10,"percent":40}
+{"type":"phase","phase":"encoding","detail":"12/32"}
 ```
+
+`phase` 取值：`queued`（已入队）、`encoding`（编码，`detail` 为 `d/32` 逐层进度；MOSS 的文本精修也在这一步）、`modulations`（Anima 调制准备，带步数）、`sampling`（采样去噪）、`decoding`（VAE 解码 / 放大 / 保存）。`phase` 或 `detail` 任一变化就推一条。
+
+### progress（每 500ms）
+
+```json
+{"type":"progress","step":4,"total_steps":10,"percent":40,"phase":"sampling","detail":""}
+```
+
+`phase`/`detail` 与最近一次 phase 事件同源；`step`/`total_steps` 是当前模型的去噪步数（Anima/Krea/MOSS/Klein/ZImage/SDXL 各自口径）。
 
 ### complete
 
@@ -120,6 +135,7 @@ curl -N -s -X POST http://127.0.0.1:8081/generate \
 - **`image` 默认是裸 RGB**：每像素 3 字节，逐行排列，无 alpha、无行填充。1024×1024 对应 base64 长度约 4,194,304 字符。
 - 请求带 `"format":"jpeg"` 时 `image` 是 JPEG 的 base64（小约 10 倍），并带 `"img":"jpeg"`。
 - `generation_time_ms` 计到**图片写盘完成**；`app_seconds` / `text_encoder_s` / `refiner_s` / `dit_s` / `vae_s` / `prompt_tokens` 是与 App 图片信息面板同口径的阶段耗时（`hex.18+`）。
+- 注意 `seed`：返回的是**请求里给的 seed**；请求没给时是 `0`（实际随机种子不回传，脚本侧只能存请求值）。
 
 ### error
 
@@ -146,7 +162,18 @@ curl -N -s -X POST http://127.0.0.1:8081/generate \
 
 ## 6. ComfyUI 简单工作流兼容（同一端口）
 
-端口跟随设置里的接口端口（默认 8081；`api_lan` 同样作用于这些端点）。只接受 **API-format 的 txt2img 简单图**，当成参数容器解析，不执行节点图。
+端口跟随设置里的接口端口（默认 8081；`api_lan` 同样作用于这些端点）。只接受 **API-format 的 txt2img 简单图**，当成参数容器解析，**不执行节点图**。
+
+> **强烈建议**：在 ComfyUI 插件/客户端里把 App 的 **「只接收正面提示词」** 打开（设置 → 接口区）。打开后 `/prompt` 只读取工作流里的正面文本（若「只接收负面提示词」也开，则再读负面文本），**不再采用工作流里的模型/尺寸/步数/采样器/CLIP/VAE/denoise 等任何参数**，全部按 App 内当前设置来——这样不同插件各自拼的模板差异、写死的尺寸步数采样器都不会把 App 的模型跑坏或出废图。需要端口也提供负面词时再开「只接收负面提示词」（不能单独开）。
+>
+> **已实测可用的客户端**（均走 ComfyUI 简易/简单模式，直接连手机 8081）：
+> - **栢宝绘 ST-BaiBai-Image**（Simple 模式，Checkpoint / Flux / Anima / MOSS 四个简易模板；模型列表、VAE/CLIP 占位、采样器、LoRA 列表均能拉取）
+> - **小白X LittleWhiteBox**（简单模式，内置 CheckpointLoaderSimple 工作流；输出节点 `SaveImage` / `PreviewImage` 都接受；`/history` 全量轮询、`/view` 取图正常）
+>
+> 这两个客户端里**必须**这样填连接（否则连不上）：
+> - 地址：`http://127.0.0.1:8081`（**必须是 http，不能是 https**；8081 是明文 HTTP，https 会 TLS 握手失败出现 `Failed to fetch` / 连接超时）；端口随 App 设置里的接口端口改；
+> - 超时：≥ `10000` 毫秒（小白X 自身下限 10000ms，建议 `120000`）；
+> - 连接方式：`浏览器直连`（我们的响应已带 CORS 头，`OPTIONS` 预检已支持）。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
@@ -173,7 +200,25 @@ curl -N -s -X POST http://127.0.0.1:8081/generate \
 - `ckpt_name`：关键词映射 `sdxl` / `klein` / `klein9` / `zimage` / `moss` / `anima` / `krea`，认不出来用 App 当前模型
 - LoRA：工作流里的 `LoraLoader` / `LoraLoaderModelOnly` 按 `lora_name` 匹配 App 该模型的 LoRA 目录（命中则按 `strength_model×100` 挂上，否则忽略）；没有 LoRA 节点时用 App 当前挂载
 
-执行：`/prompt` 立即返回；App 内部 FIFO 串行（一次一张，和界面 / `/generate` 共用一把锁；pending 上限 32）。`/generate` 忙时仍返回 `busy` 错误。只收提示词模式打开时，`/prompt` 也只取上面两段文本（提取完即返回，不再校验模型链/尺寸/denoise/batch）。
+执行：`/prompt` 立即返回；App 内部 FIFO 串行（一次一张，和界面 / `/generate` 共用一把锁；pending 上限 32）。`/generate` 忙时仍返回 `busy` 错误。只收提示词模式（正面开关）打开时，`/prompt` 只取正/负文本（提取完即返回，不再校验模型链/尺寸/denoise/batch）；**本地生成与端口调用都会照常触发 App 的提示词模板关键词展开、提示词内比例识别，以及 MOSS 的 LoRA 激活词自动挂载**（请求显式给了 LoRA 时优先用显式列表）。
+
+### 哪些返回是「糊弄客户端/脚本」的占位值
+
+这些字段只是为了过插件表单校验 / 兼容 ComfyUI 协议形状，**不代表 App 里真有对应文件或功能**：
+
+| 返回项 | 说明 |
+|---|---|
+| `/object_info` 的 `VAELoader.vae_name` | 固定占位 `flux2-vae_small.safetensors`；不是真实文件列表，选哪个都被忽略（用 App 内置 VAE） |
+| `/object_info` 的 `CLIPLoader.clip_name` / `DualCLIPLoader.clip_name1/2` | 占位 `qwen_3.5_vl.safetensors`、`qwen_2.5_vl.safetensors`、`t5xxl_fp16.safetensors`、`clip_l.safetensors`；解析时忽略（用 App 内置文本编码器） |
+| `/object_info` 的 `UnetLoaderGGUF.unet_name` | 占位 `<模型id>.gguf`（如 `moss.gguf`），App 不读 GGUF 文件；靠名字里的模型关键词映射回 App 模型 |
+| `/object_info` 的 `LoraLoader.lora_name` | 真实已装 LoRA 名（按目录名）；一个都没装时给占位 `kroma-lora.safetensors` |
+| `/object_info` 的节点 schema | 白名单节点的最小描述（`input.required` / `output` 等）；App 不执行节点图，只沿白名单链解析参数 |
+| `/system_stats` | 只有形状：`python_version`/`pytorch_version` 为 `-`，`devices[0].type=cpu`、显存全 0，`comfyui_version` 是 `Metheus-Qing-<版本>`——只供连接测试通过 |
+| `/queue` 条目 | 五元组 `[number, prompt_id, {}, {}, []]`：`prompt` / `extra_data` / `outputs_to_execute` 都是空对象/空数组占位，只用序号和 prompt_id 判断排队/在跑 |
+| `/history` 的 `prompt` 字段 | `[number, prompt_id, {}, {}, []]` 占位（不是原工作流）；`messages` 只有一条最小 `execution_success` / `execution_error`；`outputs.<节点id>.images[0]` 给 `filename`（subfolder 空、type output） |
+| `/prompt` 的 `number` | App 自己的递增序号，不保证等于 ComfyUI 队列号 |
+| `/view` 的 `filename` | App 历史目录里的 PNG 文件名（不是 ComfyUI 输出目录） |
+| `/generate` 的 `complete.seed` | 请求里的 seed；没给时回 `0`（实际随机种子不在这条里） |
 
 ```bash
 curl -s -X POST http://127.0.0.1:8081/prompt -H 'Content-Type: application/json' -d '{"prompt": {
@@ -193,7 +238,7 @@ curl -s -o out.png "http://127.0.0.1:8081/view?filename=<outputs 里的 filename
 
 ## 7. 示例代码
 
-### 5.1 存成 PNG（Python，纯标准库）
+### 7.1 存成 PNG（Python，纯标准库）
 
 ```python
 import base64, json, struct, zlib, urllib.request
@@ -228,7 +273,7 @@ with urllib.request.urlopen(req, timeout=1800) as r:
             print('\nerror:', ev['message'])
 ```
 
-### 5.2 浏览器（JS，canvas 还原）
+### 7.2 浏览器（JS，canvas 还原）
 
 ```js
 const r = await fetch('http://127.0.0.1:8081/generate', {
@@ -286,6 +331,9 @@ for (;;) {
 | 一直无数据 | 模型加载中/排队，客户端超时设长（≥30 分钟） |
 | 尺寸不对 | 超出模型限制时按 App 规则修正，以 `complete` 返回的宽高为准 |
 | 端口被占用 | 设置 → 接口端口，换一个 |
+| 小白X/栢宝绘「测试连接超时」 | 地址填成 http（不是 https）；超时填 ≥10000（建议 120000）并保存 |
+| 小白X/栢宝绘「Failed to fetch」 | 同上；或浏览器直连被拦（确认页面是 http、我们带 CORS） |
+| ComfyUI 插件报 node_errors | 工作流不在白名单（见 §6）或含复杂节点；改用简易模式，并建议打开「只接收正面提示词」 |
 
 ## 10. 与其它实现的差异
 
@@ -303,10 +351,12 @@ for (;;) {
 A local HTTP API for this fork: `http://127.0.0.1:8081` (configurable in Settings).
 
 - `GET /status`, `GET /props`, `GET /last.png`
-- `POST /generate` with JSON `{prompt, negative_prompt?, steps?, seed?, width?, height?, size?, model?, cfg?, sampler?, scheduler?, loras?, format?}` → SSE
-  (`progress` / `phase` / `complete` / `error`); only `prompt` is required, everything else falls back to the app's current settings
-- Prompt-only mode (Settings → local API): only the positive and negative prompts are read; all other settings follow the app
-- ComfyUI subset on the same port: `POST /prompt`, `GET /history/{id}`, `GET /view`, `POST /interrupt`, `GET /queue`, `GET /system_stats`, `GET /object_info`
-  — simple txt2img workflows only (CheckpointLoaderSimple / CLIPTextEncode ×2 / EmptyLatentImage / KSampler / VAEDecode / SaveImage)
+- `POST /generate` with JSON `{prompt, negative_prompt?, steps?, seed?, width?, height?, size?, model?, aspect_ratio?, resolution_sum?, cfg?, sampler?, scheduler?, loras?, format?}` → SSE
+  (`phase` / `progress` / `complete` / `error`); only `prompt` is required, everything else falls back to the app's current settings
+- Prompt-only switches (Settings → local API): `Only the positive prompt from the port` (`api_prompt_pos_only`) and `Only the negative prompt from the port too` (`api_prompt_neg_only`, needs the positive one). With the positive switch on, all other request/workflow parameters are ignored and the app's own settings are used. **Strongly recommended for ComfyUI clients.**
+- ComfyUI subset on the same port: `POST /prompt`, `GET /history`, `GET /history/{id}`, `GET /view`, `POST /interrupt` (optional `prompt_id`), `POST /queue` (`delete`), `GET /queue`, `GET /system_stats`, `GET /object_info`
+  — simple txt2img workflows only (CheckpointLoaderSimple / UNETLoader / UnetLoaderGGUF / LoraLoader(ModelOnly) / ModelSamplingAuraFlow / CLIPTextEncode ×2 / FluxGuidance / EmptyLatentImage / EmptySD3LatentImage / EmptyFlux2LatentImage / KSampler / VAEDecode / SaveImage / PreviewImage)
+- Tested clients: ST-BaiBai-Image (simple mode) and LittleWhiteBox (simple mode). Use `http://127.0.0.1:8081` (plain HTTP, not https) and a timeout of at least 10000 ms.
+- Placeholder values only meant to satisfy client validation: `/object_info` VAE / CLIP / GGUF names and the fallback LoRA name, `/system_stats` fields, `/queue` entry payloads, `/history` `prompt`/`messages`, `/prompt` `number`, `/view` filename. The app does not execute node graphs; it only parses the whitelisted chain. `complete.seed` is the request's seed, or 0 when none was sent.
 - `complete.image` is **raw RGB** (3 bytes per pixel, no alpha), like LocalDream; `/last.png` serves the PNG file
 - One generation at a time; the app must have been opened once and its process must be alive (enable the 1×1 keep-alive window)

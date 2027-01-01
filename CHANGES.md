@@ -1,5 +1,14 @@
 # Changes in this fork
 
+## 0.13.2-hex.48（适配 ST-BaiBai-Image 柏宝绘：模型列表 + 简易工作流）
+
+- **`/object_info` 补齐 BaiBai 配置页需要的节点清单**：`CheckpointLoaderSimple.ckpt_name`、`UNETLoader.unet_name`、`UnetLoaderGGUF.unet_name`、`VAELoader.vae_name`、`CLIPLoader.clip_name`、`DualCLIPLoader.clip_name1/2`、`LoraLoader.lora_name`、`KSampler.sampler_name/scheduler`（还有 `EmptySD3LatentImage`/`EmptyFlux2LatentImage`/`FluxGuidance`/`ModelSamplingAuraFlow` 等节点描述）。
+  - 真实可列的：本机可画图模型（checkpoints / unets，走 `graphModels()`）、已装 LoRA、采样器/调度器（补了 `er_sde`）。
+  - App 没有文件级 VAE/文本编码器的：给非空占位名（`flux2-vae_small.safetensors`、`qwen_3.5_vl.safetensors` 等），表单校验能过；解析工作流时忽略这些文件名（用 App 内置）。GGUF 列表给 `<模型>.gguf` 占位（关键字映射回同模型）。
+- **简易工作流解析扩到 BaiBai 四个模板**：模型链支持 `UNETLoader` / `UnetLoaderGGUF` / `ModelSamplingAuraFlow` / `LoraLoader` / `LoraLoaderModelOnly`；正向经 `FluxGuidance` 包装；latent 支持 `EmptyLatentImage` / `EmptySD3LatentImage` / `EmptyFlux2LatentImage`。工作流里的 LoRA 名字命中 App 该模型 LoRA 目录就挂上（strength_model×100），否则忽略。
+- **ComfyUI 队列/取消补齐**：`POST /queue {"delete":[…]}` 摘除排队任务；`POST /interrupt {"prompt_id":…}` 只在 id 匹配当前任务时中断（不带 prompt_id 仍是停当前 + 清空排队）。
+- 采样器映射补 `er_sde`。
+
 ## 0.13.2-hex.47（只收提示词模式 + ComfyUI 简单工作流兼容）
 
 - **只收提示词模式**（设置 → 接口区「端口只接收提示词」，pref `api_prompt_only`，默认关）：打开后 `/generate` 与 ComfyUI `/prompt` 都只读取正/负提示词（`prompt` 与 `negative_prompt`/`negative`；负向词为空时用 App 自己的），模型/步数/尺寸/种子/LoRA/采样器/CFG 全部按 App 内当前设置；`format`（返回编码）例外，仍生效。关闭 = 原极简模式（给了就用、没给用 App）。

@@ -150,12 +150,13 @@ curl -N -s -X POST http://127.0.0.1:8081/generate \
 | GET | `/history/{prompt_id}` | 未完成返回 `{}`；完成返回 `{id: {prompt, outputs, status}}` |
 | GET | `/history` | 全部历史（最多 64 条） |
 | GET | `/view?filename=…&subfolder=&type=output` | 返回 PNG（filename 来自 outputs） |
-| POST | `/interrupt` | 停止当前任务并清空排队（被清的 prompt 记为中断） |
+| POST | `/interrupt` | 停止当前任务并清空排队（被清的 prompt 记为中断）。body 可带 `{"prompt_id":"…"}`：只中断该任务（不匹配则不动） |
+| POST | `/queue` | body `{"delete":["prompt_id",…]}` 摘除排队中的任务（正在跑的那个用 `/interrupt`） |
 | GET | `/queue` | `{"queue_running": […], "queue_pending": […]}` |
 | GET | `/system_stats` | 最小桩 |
-| GET | `/object_info` | 白名单节点的最小描述 |
+| GET | `/object_info` | 白名单节点描述 + 下拉候选：模型（本机可画图的）、LoRA（已装）、采样器/调度器；VAE/CLIP/GGUF 给非空占位名（App 无文件级选择，解析时忽略）。供 ST-BaiBai-Image 等插件的 ComfyUI 简易模式配置页拉取 |
 
-**工作流白名单**（沿 SaveImage 反向追踪，断开的孤点忽略）：`CheckpointLoaderSimple`、`CLIPTextEncode`×2、`EmptyLatentImage`、`KSampler`、`VAEDecode`、`SaveImage`。链上出现任何其它节点 → HTTP 400 + ComfyUI 风格 `error` + `node_errors`（节点 id / class_type / 原因）。
+**工作流白名单**（沿 SaveImage 反向追踪，断开的孤点忽略）：`CheckpointLoaderSimple` / `UNETLoader` / `UnetLoaderGGUF`（模型链可套 `LoraLoader`、`LoraLoaderModelOnly`、`ModelSamplingAuraFlow`）、`CLIPTextEncode`×2（正向可套 `FluxGuidance`）、`EmptyLatentImage` / `EmptySD3LatentImage` / `EmptyFlux2LatentImage`、`KSampler`、`VAEDecode`、`SaveImage`；`VAELoader`、`CLIPLoader`、`DualCLIPLoader` 的文件名不解析（用 App 内置）。链上出现任何其它节点 → HTTP 400 + ComfyUI 风格 `error` + `node_errors`（节点 id / class_type / 原因）。
 
 参数映射：
 
@@ -166,7 +167,7 @@ curl -N -s -X POST http://127.0.0.1:8081/generate \
 - `scheduler`：`simple`/`karras`/`linear`/`exponential`/`normal`/`sgm_uniform`/`beta`；不认识 → 回退 App 配置
 - `denoise` 只接受 ≈1.0（img2img 返回不支持）
 - `ckpt_name`：关键词映射 `sdxl` / `klein` / `klein9` / `zimage` / `moss` / `anima` / `krea`，认不出来用 App 当前模型
-- LoRA：工作流里的 LoraLoader 不支持（会报 node_errors）；用 App 当前挂载
+- LoRA：工作流里的 `LoraLoader` / `LoraLoaderModelOnly` 按 `lora_name` 匹配 App 该模型的 LoRA 目录（命中则按 `strength_model×100` 挂上，否则忽略）；没有 LoRA 节点时用 App 当前挂载
 
 执行：`/prompt` 立即返回；App 内部 FIFO 串行（一次一张，和界面 / `/generate` 共用一把锁；pending 上限 32）。`/generate` 忙时仍返回 `busy` 错误。只收提示词模式打开时，`/prompt` 也只取上面两段文本。
 

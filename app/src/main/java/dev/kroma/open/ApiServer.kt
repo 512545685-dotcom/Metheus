@@ -157,7 +157,8 @@ object ApiServer {
                 method == "GET" && path == "/history" -> sendJson(out, comfyHistoryAll())
                 method == "GET" && path.startsWith("/history/") -> sendJson(out, comfyHistoryOne(path.removePrefix("/history/")))
                 method == "GET" && path == "/view" -> comfyView(out, query)
-                method == "POST" && path == "/interrupt" -> { comfyInterrupt(); sendJson(out, "{}") }
+                method == "POST" && path == "/interrupt" -> { comfyInterrupt(body); sendJson(out, "{}") }
+                method == "POST" && path == "/queue" -> { comfyQueueDelete(body); sendJson(out, "{}") }
                 method == "GET" && path == "/queue" -> sendJson(out, comfyQueueJson())
                 method == "GET" && path == "/system_stats" -> sendJson(out, comfySystemStats())
                 method == "GET" && path == "/object_info" -> sendJson(out, comfyObjectInfo())
@@ -434,23 +435,56 @@ object ApiServer {
         if (cls(ksId) != "KSampler") fail(ksId, "unsupported_node", "expected KSampler (simple workflow), got ${cls(ksId)}")
         val ks = inputs(ksId) ?: JSONObject()
         val latId = link(ks.opt("latent_image")) ?: fail(ksId, "missing_input", "KSampler.latent_image is not linked")
-        if (cls(latId) != "EmptyLatentImage") fail(latId, "unsupported_node", "expected EmptyLatentImage, got ${cls(latId)}")
-        val modId = link(ks.opt("model")) ?: fail(ksId, "missing_input", "KSampler.model is not linked")
-        if (cls(modId) != "CheckpointLoaderSimple") fail(modId, "unsupported_node", "expected CheckpointLoaderSimple, got ${cls(modId)}")
+        val latCls = cls(latId)
+        if (latCls !in setOf("EmptyLatentImage", "EmptySD3LatentImage", "EmptyFlux2LatentImage")) fail(latId, "unsupported_node", "expected an Empty*LatentImage node, got $latCls")
+
+        // 正向/负向：可经 FluxGuidance 包装再进 CLIPTextEncode（BaiBai 的 Flux 简易模板）
+        fun textEnd(id0: String): String {
+            var id = id0; var guard = 0
+            while (guard++ < 16) {
+                val c = cls(id)
+                if (c == "CLIPTextEncode") return inputs(id)?.optString("text", "") ?: ""
+                if (c == "FluxGuidance") { id = link(inputs(id)?.opt("conditioning")) ?: fail(id, "missing_input", "FluxGuidance.conditioning is not linked"); continue }
+                fail(id, "unsupported_node", "expected CLIPTextEncode, got $c")
+            }
+            fail(id0, "unsupported_node", "conditioning chain too deep")
+        }
         val posId = link(ks.opt("positive")) ?: fail(ksId, "missing_input", "KSampler.positive is not linked")
-        if (cls(posId) != "CLIPTextEncode") fail(posId, "unsupported_node", "expected CLIPTextEncode, got ${cls(posId)}")
         val negId = link(ks.opt("negative"))
-        if (negId != null && cls(negId) != "CLIPTextEncode") fail(negId, "unsupported_node", "expected CLIPTextEncode, got ${cls(negId)}")
+        val positive = textEnd(posId)
+        val negative = if (negId != null) textEnd(negId) else ""
+
+        // 模型链：KSampler.model → ModelSamplingAuraFlow / LoraLoader(ModelOnly) → CheckpointLoaderSimple / UNETLoader / UnetLoaderGGUF
+        var cur = link(ks.opt("model")) ?: fail(ksId, "missing_input", "KSampler.model is not linked")
+        val wfLoras = ArrayList<Pair<String, Double>>()
+        var modelKey = ""
+        var found = false
+        var guard = 0
+        while (guard++ < 32) {
+            val c = cls(cur)
+            val ci = inputs(cur) ?: JSONObject()
+            when (c) {
+                "CheckpointLoaderSimple" -> { modelKey = ci.optString("ckpt_name", ""); found = true; break }
+                "UNETLoader", "UnetLoaderGGUF" -> { modelKey = ci.optString("unet_name", ""); found = true; break }
+                "LoraLoaderModelOnly", "LoraLoader" -> {
+                    val ln = ci.optString("lora_name", "").trim()
+                    if (ln.isNotEmpty()) wfLoras.add(ln to ci.optDouble("strength_model", 1.0))
+                    cur = link(ci.opt("model")) ?: fail(cur, "missing_input", "$c.model is not linked")
+                }
+                "ModelSamplingAuraFlow" -> cur = link(ci.opt("model")) ?: fail(cur, "missing_input", "ModelSamplingAuraFlow.model is not linked")
+                else -> fail(cur, "unsupported_node", "expected a model loader, got $c")
+            }
+        }
+        if (!found) fail(cur, "unsupported_node", "model chain too deep")
+
         val latIn = inputs(latId) ?: JSONObject()
         val batch = latIn.optInt("batch_size", 1)
         if (batch != 1) fail(latId, "unsupported_batch", "batch_size must be 1 (got $batch)")
         val denoise = ks.optDouble("denoise", 1.0)
         if (!denoise.isFinite() || denoise < 0.999) fail(ksId, "unsupported_denoise", "img2img (denoise < 1) is not supported: $denoise")
-        val positive = inputs(posId)?.optString("text", "") ?: ""
-        val negative = negId?.let { inputs(it)?.optString("text", "") } ?: ""
         if (act.prefs.getBoolean("api_prompt_only", false)) return ComfySpec(promptOnlyJob(act, positive, negative.ifEmpty { null }, "rgb"), saveId, prefix)
         val currentModel = (act.prefs.getString("model", "") ?: "").ifEmpty { "krea" }
-        val model = comfyModel(inputs(modId)?.optString("ckpt_name", "") ?: "", currentModel)
+        val model = comfyModel(modelKey, currentModel)
         val steps = ks.optInt("steps", 0).takeIf { it > 0 } ?: (act.stepsUi.takeIf { it > 0 } ?: act.prefs.getInt("steps", 8))
         val seed = if (ks.has("seed")) ks.optLong("seed", 0L) else null
         var w = latIn.optInt("width", 0); var h = latIn.optInt("height", 0)
@@ -463,7 +497,12 @@ object ApiServer {
         val cfg = if (cfgIn.isFinite() && cfgIn > 0) cfgIn.toFloat() else null
         val sampler = comfySampler(ks.optString("sampler_name", ""))
         val sched = comfySched(ks.optString("scheduler", ""))
-        return ComfySpec(MainActivity.Job(act.expandPromptFor(model, positive), steps, seed, w, h, model, act.loraList(model), raw = positive,
+        // 工作流里的 LoRA（简易模板的 LoraLoaderModelOnly/LoraLoader）：名字命中 App 该模型的 LoRA 目录就挂上，否则忽略
+        val loras = if (wfLoras.isEmpty()) act.loraList(model) else wfLoras.mapNotNull { (raw, st) ->
+            val name = raw.removeSuffix(".safetensors").removeSuffix(".sft")
+            if (File(act.models.root, "lora/$model/$name").isDirectory) name to (st * 100).toInt().coerceIn(0, 200) else null
+        }
+        return ComfySpec(MainActivity.Job(act.expandPromptFor(model, positive), steps, seed, w, h, model, loras, raw = positive,
             format = "rgb", sampler = sampler, scheduler = sched, negative = negative, cfg = cfg), saveId, prefix)
     }
 
@@ -482,6 +521,7 @@ object ApiServer {
     }
 
     private fun comfySampler(n: String): String? = when (n.trim().lowercase()) {
+        "er_sde" -> "er_sde"
         "euler" -> "euler"; "euler_ancestral" -> "euler_ancestral"
         "dpmpp_2m" -> "dpmpp_2m"; "dpmpp_2m_sde" -> "dpmpp_2m_sde"
         "res_multistep" -> "res_multistep"; "uni_pc" -> "uni_pc"
@@ -552,7 +592,14 @@ object ApiServer {
         Logs.add("api: comfy ${cj.id} ${if (done) "ok -> ${f?.name}" else "failed: ${err ?: "no picture"}"}")
     }
 
-    private fun comfyInterrupt() {
+    private fun comfyInterrupt(body: ByteArray) {
+        val root = runCatching { JSONObject(String(body, Charsets.UTF_8)) }.getOrNull()
+        val pid = root?.optString("prompt_id", "")?.trim() ?: ""
+        // 带 prompt_id 时只中断那一个（新版 ComfyUI / BaiBai 的行为）；不带就是原来的「停当前」
+        if (pid.isNotEmpty()) {
+            val runningComfy = synchronized(comfyLock) { comfyRunning }
+            if (runningComfy == null || runningComfy.id != pid) return
+        }
         val act = MainActivity.instance
         if (act != null && act.running) {
             Logs.add("api: /interrupt — stop requested")
@@ -562,6 +609,20 @@ object ApiServer {
         val dropped = ArrayList<ComfyJob>()
         synchronized(comfyLock) { while (comfyPending.isNotEmpty()) dropped.add(comfyPending.removeFirst()) }
         for (cj in dropped) markComfy(cj, null, "interrupted")
+    }
+
+    /** POST /queue {delete:[id,…]}：把还在排队的任务摘掉（正在跑的那个不在此列，由 /interrupt 管） */
+    private fun comfyQueueDelete(body: ByteArray) {
+        val root = runCatching { JSONObject(String(body, Charsets.UTF_8)) }.getOrNull() ?: return
+        val del = root.optJSONArray("delete") ?: return
+        val ids = (0 until del.length()).mapNotNull { del.optString(it, "").takeIf { s -> s.isNotEmpty() } }.toSet()
+        if (ids.isEmpty()) return
+        val kept = ArrayList<ComfyJob>()
+        synchronized(comfyLock) {
+            while (comfyPending.isNotEmpty()) { val j = comfyPending.removeFirst(); if (j.id !in ids) kept.add(j) }
+            kept.forEach { comfyPending.addLast(it) }
+        }
+        Logs.add("api: comfy queue delete ${ids.joinToString(",")}")
     }
 
     private fun comfyHistoryOne(id: String): String {
@@ -613,28 +674,63 @@ object ApiServer {
     }
 
     private fun comfyObjectInfo(): String {
-        fun options(vararg vals: String): JSONArray = JSONArray().put(JSONArray(vals.toList()))
+        fun options(vals: List<String>): JSONArray = JSONArray().put(JSONArray(vals))
         fun intSpec(d: Int, mn: Int, mx: Int, step: Int): JSONArray = JSONArray().put("INT").put(JSONObject().put("default", d).put("min", mn).put("max", mx).put("step", step))
+        fun floatSpec(d: Double, mn: Double, mx: Double): JSONArray = JSONArray().put("FLOAT").put(JSONObject().put("default", d).put("min", mn).put("max", mx))
         fun node(name: String, cat: String, out: List<String>, req: JSONObject, outputNode: Boolean = false): JSONObject =
             JSONObject().put("input", JSONObject().put("required", req).put("optional", JSONObject()))
                 .put("output", JSONArray(out)).put("output_name", JSONArray(out))
                 .put("name", name).put("display_name", name).put("description", "").put("category", cat)
                 .put("output_node", outputNode).put("python_module", "nodes")
+
+        // 真实可列的东西：本机可画图的模型、已装的 LoRA（供 BaiBai 等插件的 ComfyUI 简单模式下拉用）
+        val act = MainActivity.instance
+        val models = act?.let { a -> runCatching { a.graphModels() }.getOrNull() } ?: emptyList()
+        val ids = models.ifEmpty { listOf("krea", "anima", "moss", "klein", "klein9", "zimage", "sdxl") }
+        val ggufs = ids.map { "$it.gguf" }
+        val loras = LinkedHashSet<String>()
+        if (act != null) for (m in ids) runCatching { act.loras(m).forEach { loras.add(it.name) } }
+        val loraNames = loras.toList().ifEmpty { listOf("kroma-lora.safetensors") }
+        // App 没有的文件级 VAE / 文本编码器：给非空占位名让表单过校验；具体值解析工作流时一律忽略（用 App 内置的）
+        val vaes = listOf("flux2-vae_small.safetensors")
+        val clips = listOf("qwen_3.5_vl.safetensors", "qwen_2.5_vl.safetensors", "t5xxl_fp16.safetensors", "clip_l.safetensors")
+        val samplers = listOf("er_sde", "euler", "euler_ancestral", "dpmpp_2m", "dpmpp_2m_sde", "res_multistep", "uni_pc", "lcm")
+        val schedulers = listOf("simple", "karras", "linear", "exponential", "normal", "sgm_uniform", "beta")
+
         val info = JSONObject()
         info.put("CheckpointLoaderSimple", node("CheckpointLoaderSimple", "loaders", listOf("MODEL", "CLIP", "VAE"),
-            JSONObject().put("ckpt_name", options("krea", "anima", "moss", "klein", "klein9", "zimage", "sdxl"))))
+            JSONObject().put("ckpt_name", options(ids))))
+        info.put("UNETLoader", node("UNETLoader", "loaders", listOf("MODEL"),
+            JSONObject().put("unet_name", options(ids)).put("weight_dtype", options(listOf("default")))))
+        info.put("UnetLoaderGGUF", node("UnetLoaderGGUF", "loaders", listOf("MODEL"),
+            JSONObject().put("unet_name", options(ggufs))))
+        info.put("VAELoader", node("VAELoader", "loaders", listOf("VAE"),
+            JSONObject().put("vae_name", options(vaes))))
+        info.put("CLIPLoader", node("CLIPLoader", "loaders", listOf("CLIP"),
+            JSONObject().put("clip_name", options(clips)).put("type", options(listOf("stable_diffusion", "flux", "qwen_image", "moss_image")))))
+        info.put("DualCLIPLoader", node("DualCLIPLoader", "loaders", listOf("CLIP"),
+            JSONObject().put("clip_name1", options(clips)).put("clip_name2", options(clips)).put("type", options(listOf("flux")))))
+        info.put("LoraLoader", node("LoraLoader", "loaders", listOf("MODEL", "CLIP"),
+            JSONObject().put("lora_name", options(loraNames)).put("strength_model", floatSpec(1.0, -10.0, 10.0)).put("strength_clip", floatSpec(1.0, -10.0, 10.0))
+                .put("model", JSONArray().put("MODEL")).put("clip", JSONArray().put("CLIP"))))
+        info.put("LoraLoaderModelOnly", node("LoraLoaderModelOnly", "loaders", listOf("MODEL"),
+            JSONObject().put("lora_name", options(loraNames)).put("strength_model", floatSpec(1.0, -10.0, 10.0)).put("model", JSONArray().put("MODEL"))))
         info.put("CLIPTextEncode", node("CLIPTextEncode", "conditioning", listOf("CONDITIONING"),
             JSONObject().put("text", JSONArray().put("STRING").put(JSONObject().put("multiline", true))).put("clip", JSONArray().put("CLIP"))))
-        info.put("EmptyLatentImage", node("EmptyLatentImage", "latent", listOf("LATENT"),
-            JSONObject().put("width", intSpec(1024, 16, 4096, 8)).put("height", intSpec(1024, 16, 4096, 8)).put("batch_size", intSpec(1, 1, 1, 1))))
+        info.put("FluxGuidance", node("FluxGuidance", "conditioning", listOf("CONDITIONING"),
+            JSONObject().put("conditioning", JSONArray().put("CONDITIONING")).put("guidance", floatSpec(3.5, 0.0, 100.0))))
+        info.put("ModelSamplingAuraFlow", node("ModelSamplingAuraFlow", "advanced/model", listOf("MODEL"),
+            JSONObject().put("model", JSONArray().put("MODEL")).put("shift", floatSpec(3.0, 0.0, 100.0))))
+        for (n in listOf("EmptyLatentImage", "EmptySD3LatentImage", "EmptyFlux2LatentImage")) {
+            info.put(n, node(n, "latent", listOf("LATENT"),
+                JSONObject().put("width", intSpec(1024, 16, 4096, 16)).put("height", intSpec(1024, 16, 4096, 16)).put("batch_size", intSpec(1, 1, 1, 1))))
+        }
         info.put("KSampler", node("KSampler", "sampling", listOf("LATENT"),
             JSONObject().put("model", JSONArray().put("MODEL")).put("seed", intSpec(0, 0, 0x7FFFFFFF, 1))
-                .put("steps", intSpec(20, 1, 100, 1)).put("cfg", JSONArray().put("FLOAT").put(JSONObject().put("default", 1.0).put("min", 0.0).put("max", 100.0)))
-                .put("sampler_name", options("euler", "euler_ancestral", "dpmpp_2m", "dpmpp_2m_sde", "res_multistep", "uni_pc", "lcm"))
-                .put("scheduler", options("simple", "karras", "linear", "exponential", "normal", "sgm_uniform", "beta"))
+                .put("steps", intSpec(20, 1, 100, 1)).put("cfg", floatSpec(1.0, 0.0, 100.0))
+                .put("sampler_name", options(samplers)).put("scheduler", options(schedulers))
                 .put("positive", JSONArray().put("CONDITIONING")).put("negative", JSONArray().put("CONDITIONING"))
-                .put("latent_image", JSONArray().put("LATENT"))
-                .put("denoise", JSONArray().put("FLOAT").put(JSONObject().put("default", 1.0).put("min", 0.0).put("max", 1.0)))))
+                .put("latent_image", JSONArray().put("LATENT")).put("denoise", floatSpec(1.0, 0.0, 1.0))))
         info.put("VAEDecode", node("VAEDecode", "latent", listOf("IMAGE"),
             JSONObject().put("samples", JSONArray().put("LATENT")).put("vae", JSONArray().put("VAE"))))
         info.put("SaveImage", node("SaveImage", "image", emptyList(),

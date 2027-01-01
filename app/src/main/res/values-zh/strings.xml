@@ -789,8 +789,22 @@
     <string name="prompt_ratio_recognition">"按提示词里的比例出图"</string>
     <string name="prompt_ratio_hint">"比例取自提示词：提示词里没有比例时，这一项不生效。"</string>
     <string name="importing_streaming">"边下载边转换…"</string>
-    <string name="api_prompt_only">"端口只接收提示词"</string>
-    <string name="api_prompt_only_hint">"打开后，本地接口（含 ComfyUI /prompt）只读取正向/负向提示词；模型、步数、尺寸、种子、LoRA、采样器、CFG 全部按 App 内当前设置。关闭为正常极简模式：给了的参数就用，没给的就用 App 设置。"</string>
-    <string name="api_prompt_only_on">"端口调用改为只接收提示词"</string>
-    <string name="api_prompt_only_off">"端口调用恢复为极简模式"</string>
+    <string name="api_prompt_neg_only">"只接收负面提示词"</string>
+    <string name="api_prompt_neg_only_hint">"需先打开「只接收正面提示词」，不能单独打开：打开后负向词也从端口取，正面仍从端口取。"</string>
+    <string name="api_prompt_neg_on">"端口调用现在也接收负面提示词"</string>
+    <string name="api_prompt_neg_off">"端口调用改用 App 的负向词"</string>
+    <string name="ptpl_fixed_head">"头部固定注入"</string>
+    <string name="ptpl_fixed_tail">"尾部固定注入"</string>
+    <string name="ptpl_fixed_head_hint">"写注入关键词，中英文逗号分隔；头部关键词和尾部关键词都能写"</string>
+    <string name="ptpl_fixed_tail_hint">"写注入关键词，中英文逗号分隔；头部关键词和尾部关键词都能写"</string>
+    <string name="ptpl_fixed_hint">"这些关键词对应的模板文本，无论提示词里有没有这些关键词，生图时都会固定拼到正面提示词的头/尾部；总注入关键词不能写进来。"</string>
+    <string name="ptpl_fixed_save">"保存固定注入"</string>
+    <string name="ptpl_fixed_saved">"固定注入已保存"</string>
+    <string name="ptpl_fixed_global">"「%1$s」里不能用总注入关键词：%2$s"</string>
+    <string name="ptpl_fixed_unknown">"「%1$s」里没有这个注入关键词：%2$s"</string>
+    <string name="ptpl_fixed_empty">"「%1$s」的关键词 %2$s 对应模板文本为空"</string>
+    <string name="api_prompt_pos_only">"只接收正面提示词"</string>
+    <string name="api_prompt_pos_only_hint">"打开后：本地接口（含 ComfyUI /prompt）只读取正面提示词，其余（负向词、模型、步数、尺寸、种子、LoRA、采样器、CFG）全部按 App 内当前设置。两个都关＝正常极简模式。"</string>
+    <string name="api_prompt_pos_on">"端口调用改为只接收正面提示词"</string>
+    <string name="api_prompt_pos_off">"端口调用恢复为极简模式"</string>
 </resources>

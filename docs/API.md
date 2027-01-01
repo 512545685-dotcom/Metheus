@@ -127,18 +127,22 @@ curl -N -s -X POST http://127.0.0.1:8081/generate \
 {"type":"error","message":"..."}
 ```
 
-## 5. 只收提示词模式（App 设置开关）
+## 5. 只收提示词模式（App 设置：正面 / 负面两个开关）
 
-设置 → 接口区 → **「端口只接收提示词」**（pref `api_prompt_only`，默认关；热生效）。开关对 `/generate` 与 ComfyUI `/prompt` 都生效，只读取请求里的两段文本：
+设置 → 接口区：「只接收正面提示词」`api_prompt_pos_only` 与「只接收负面提示词」`api_prompt_neg_only`（热生效；旧的 `api_prompt_only=true` 视作两个都开）。对 `/generate` 与 ComfyUI `/prompt` 都生效。
 
-- 正提示词：`prompt`（ComfyUI：`KSampler.positive` 指向的 `CLIPTextEncode.text`）
-- 负提示词：`negative_prompt` 或别名 `negative`（ComfyUI：`KSampler.negative` 指向的 `CLIPTextEncode.text`；为空则用 App 自己的负向词）
+| 正面 | 负面 | 行为 |
+|---|---|---|
+| 关 | 关 | 极简兼容：支持范围内的字段给了就用、没给用 App 当前值 |
+| 开 | 关 | 只从端口取**正面提示词**（`prompt` / ComfyUI `KSampler.positive` 的 `CLIPTextEncode.text`）；负向词与其它全部参数用 App 当前设置 |
+| 开 | 开 | 端口取正面 + 负面（`negative_prompt`/`negative` 或 ComfyUI `KSampler.negative` 的文本）；其余全部用 App 当前设置 |
+| 关 | 开 | 不允许：负面开关在正面关闭时禁用（只接收负面不能单独打开） |
 
-其余字段（`model/steps/seed/width/height/size/aspect_ratio/resolution_sum/sampler/scheduler/cfg/loras/denoise_strength/show_diffusion_process` 等）**一律忽略**，全部按 App 内当前设置：当前模型、步数滑块、尺寸/比例（含「按提示词里的比例」开关）、种子框（空=随机）、当前 LoRA、采样器/调度器/shift/CFG/负向词（扩展设置那套）。
+正面开着时，其余字段（`model/steps/seed/width/height/size/aspect_ratio/resolution_sum/sampler/scheduler/cfg/loras/denoise_strength/show_diffusion_process` 等）**一律忽略**，全部按 App 内当前设置：当前模型、步数滑块、尺寸/比例（含「按提示词里的比例」开关）、种子框（空=随机）、当前 LoRA、采样器/调度器/shift/CFG/负向词（扩展设置那套）。
 
-例外：`format` 是返回编码（rgb/jpeg），两种模式都生效，不影响出图结果。
+例外：`format` 是返回编码（rgb/jpeg），始终生效，不影响出图结果。
 
-关闭（默认）= 极简兼容：支持范围内的字段给了就用、没给用 App 当前值。当前支持：`prompt`、`negative_prompt`/`negative`、`steps`、`seed`、`width`+`height`、`size`、`aspect_ratio`、`resolution_sum`、`model`、`loras`、`sampler`、`scheduler`、`cfg`、`format`（`negative_prompt`/`cfg` 自 0.13.2-hex.47 起才接）。
+极简模式当前支持字段：`prompt`、`negative_prompt`/`negative`、`steps`、`seed`、`width`+`height`、`size`、`aspect_ratio`、`resolution_sum`、`model`、`loras`、`sampler`、`scheduler`、`cfg`、`format`（`negative_prompt`/`cfg` 自 0.13.2-hex.47 起才接）。
 
 ## 6. ComfyUI 简单工作流兼容（同一端口）
 

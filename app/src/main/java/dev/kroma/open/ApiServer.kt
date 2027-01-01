@@ -301,7 +301,18 @@ object ApiServer {
         else -> null
     }
 
-    /** 只收提示词：端口只读正/负提示词，其余一律用 App 内当前设置（防止脚本参数把出图搞坏） */
+    /** 端口只接收提示词的两个开关：(正面, 负面)；负面只有正面开着才算；旧键 api_prompt_only=true 视作两个都开 */
+    private fun promptFlags(act: MainActivity): Pair<Boolean, Boolean> {
+        val p = act.prefs
+        if (p.contains("api_prompt_pos_only")) {
+            val pos = p.getBoolean("api_prompt_pos_only", false)
+            return pos to (pos && p.getBoolean("api_prompt_neg_only", false))
+        }
+        val legacy = p.getBoolean("api_prompt_only", false)
+        return legacy to legacy
+    }
+
+    /** 只收提示词：端口只读正/负提示词（负向由调用方按开关决定给不给），其余一律用 App 内当前设置（防止脚本参数把出图搞坏） */
     private fun promptOnlyJob(act: MainActivity, rawPrompt: String, negative: String?, format: String): MainActivity.Job {
         val model = (act.prefs.getString("model", "") ?: "").ifEmpty { "krea" }
         val steps = act.stepsUi.takeIf { it > 0 } ?: act.prefs.getInt("steps", 8)
@@ -313,12 +324,13 @@ object ApiServer {
             raw = rawPrompt, format = format, negative = negative, cfg = null)
     }
 
-    /** 请求里的字段优先；没给 / 0 就用 App 当前设置（只给 prompt 就是极简）；api_prompt_only 开着时只读正负提示词 */
+    /** 请求里的字段优先；没给 / 0 就用 App 当前设置（只给 prompt 就是极简）；端口只接收提示词（正面/负面开关）时只读提示词 */
     private fun buildJob(act: MainActivity, req: JSONObject): MainActivity.Job {
         val rawPrompt = req.optString("prompt", "")
         val format = req.optString("format", "rgb").trim().lowercase()
         val neg = negOf(req)
-        if (act.prefs.getBoolean("api_prompt_only", false)) return promptOnlyJob(act, rawPrompt, neg, format)
+        val (posOnly, negOnly) = promptFlags(act)
+        if (posOnly) return promptOnlyJob(act, rawPrompt, if (negOnly) neg else null, format)
         val model = req.optString("model", "").ifEmpty { act.prefs.getString("model", "") ?: "krea" }
         // 极简模式读界面滑块的实时值（滞后会导致端口一直用上一次点生成时的旧配置）
         val steps = req.optInt("steps", 0).takeIf { it > 0 } ?: act.stepsUi.takeIf { it > 0 } ?: act.prefs.getInt("steps", 8)
@@ -454,7 +466,8 @@ object ApiServer {
         val negative = if (negId != null) textEnd(negId) else ""
 
         // 只收提示词模式：两段文本到手就够了，其余字段（模型/尺寸/步数/denoise…）全部忽略，用 App 内设置
-        if (act.prefs.getBoolean("api_prompt_only", false)) return ComfySpec(promptOnlyJob(act, positive, negative.ifEmpty { null }, "rgb"), saveId, prefix)
+        val (posOnly, negOnly) = promptFlags(act)
+        if (posOnly) return ComfySpec(promptOnlyJob(act, positive, if (negOnly) negative.ifEmpty { null } else null, "rgb"), saveId, prefix)
 
         val latId = link(ks.opt("latent_image")) ?: fail(ksId, "missing_input", "KSampler.latent_image is not linked")
         val latCls = cls(latId)

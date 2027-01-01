@@ -3,6 +3,7 @@ package dev.kroma.open
 import android.content.Context
 import android.content.Intent
 import android.util.Base64
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -39,6 +40,19 @@ object ApiServer {
     @Volatile private var lastFile: File? = null
     @Volatile private var lastError: String? = null
     private var latch: CountDownLatch? = null
+
+    // ── ComfyUI 简单工作流：异步队列 / history / 图片 ──
+    private val comfyLock = Any()
+    private val comfyPending = java.util.ArrayDeque<ComfyJob>()
+    private val comfyHistory = LinkedHashMap<String, JSONObject>()
+    private val comfyFiles = LinkedHashMap<String, File>()
+    private var comfyWorker: Thread? = null
+    private var comfyNumber = 0
+    private var comfyRunning: ComfyJob? = null
+
+    private class ComfyJob(val id: String, val nodeId: String, val prefix: String, val job: MainActivity.Job, val graph: JSONObject, val number: Int)
+    private class ComfyFail(val nodeErrors: JSONObject, msg: String) : Exception(msg)
+    private class ComfySpec(val job: MainActivity.Job, val nodeId: String, val prefix: String)
 
     /** 局域网开放：监听 0.0.0.0（同一 Wi-Fi 下别的设备也能连）；默认只监听 127.0.0.1 */
     @Volatile var lan = false
@@ -88,7 +102,7 @@ object ApiServer {
     fun isApi(): Boolean = active != null
 
     /** 由 generate() 的 finally 调用 */
-    fun finish(ok: Boolean, err: String?) {
+    @Synchronized fun finish(ok: Boolean, err: String?) {
         if (active == null) return
         Logs.add("api: job finished (${if (ok) "ok" else "failed: ${err ?: "no picture"}"})")
         lastError = err
@@ -108,7 +122,9 @@ object ApiServer {
             val parts = requestLine.split(' ')
             if (parts.size < 2) return
             val method = parts[0]
-            val path = parts[1].substringBefore('?')
+            val target = parts[1]
+            val path = target.substringBefore('?')
+            val query = target.substringAfter('?', "")
             var contentLength = 0
             while (true) {
                 val h = readLine(input) ?: break
@@ -137,6 +153,14 @@ object ApiServer {
                     Logs.add("api: /generate received")
                     generate(ctx, out, body)
                 }
+                method == "POST" && path == "/prompt" -> comfyPrompt(ctx, out, body)
+                method == "GET" && path == "/history" -> sendJson(out, comfyHistoryAll())
+                method == "GET" && path.startsWith("/history/") -> sendJson(out, comfyHistoryOne(path.removePrefix("/history/")))
+                method == "GET" && path == "/view" -> comfyView(out, query)
+                method == "POST" && path == "/interrupt" -> { comfyInterrupt(); sendJson(out, "{}") }
+                method == "GET" && path == "/queue" -> sendJson(out, comfyQueueJson())
+                method == "GET" && path == "/system_stats" -> sendJson(out, comfySystemStats())
+                method == "GET" && path == "/object_info" -> sendJson(out, comfyObjectInfo())
                 else -> {
                     out.write("HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: 22\r\n\r\n{\"error\":\"not found\"}".toByteArray())
                     out.flush()
@@ -158,41 +182,49 @@ object ApiServer {
         return "{\"model\":\"$model\",\"steps\":$st,\"width\":${act.sizeW},\"height\":${act.sizeH}}" 
     }
 
-    private fun generate(ctx: Context, out: BufferedOutputStream, body: ByteArray) {
+    /** 系统回收了后台 Activity：拉回来再用（有悬浮窗权限时后台启动不受限）；拉不起来返回 null */
+    private fun ensureActivity(ctx: Context): MainActivity? {
         var act = MainActivity.instance
-        if (act == null) {
-            // 系统会回收后台的 Activity（进程和前台服务都还在）——以前这里直接拒绝且不留日志，
-            // 脚本侧表现就是“画完一张就不画了”。hex.40 起：先把 Activity 拉回来再出图
-            // （有悬浮窗权限时后台启动不受 Android 10+ 限制；没权限则明确报错）。
-            Logs.add("api: no UI instance — relaunching the activity (system recycled it)")
-            runCatching {
-                val i = Intent(ctx, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                val p = ctx.getSharedPreferences("kroma", Context.MODE_PRIVATE)
-                val l = p.getInt("win_l", 0); val t = p.getInt("win_t", 0); val r = p.getInt("win_r", 0); val b = p.getInt("win_b", 0)
-                if (r > l && b > t) {   // 之前在小窗里：按原 bounds 拉起，不再全屏弹出
-                    if (android.os.Build.VERSION.SDK_INT >= 24) {
-                        val opts = android.app.ActivityOptions.makeBasic().setLaunchBounds(android.graphics.Rect(l, t, r, b))
-                        ctx.startActivity(i, opts.toBundle())
-                    } else ctx.startActivity(i)
+        if (act != null) return act
+        Logs.add("api: no UI instance — relaunching the activity (system recycled it)")
+        runCatching {
+            val i = Intent(ctx, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            val p = ctx.getSharedPreferences("kroma", Context.MODE_PRIVATE)
+            val l = p.getInt("win_l", 0); val t = p.getInt("win_t", 0); val r = p.getInt("win_r", 0); val b = p.getInt("win_b", 0)
+            if (r > l && b > t) {   // 之前在小窗里：按原 bounds 拉起，不再全屏弹出
+                if (android.os.Build.VERSION.SDK_INT >= 24) {
+                    val opts = android.app.ActivityOptions.makeBasic().setLaunchBounds(android.graphics.Rect(l, t, r, b))
+                    ctx.startActivity(i, opts.toBundle())
                 } else ctx.startActivity(i)
-            }.onFailure { Logs.add("api: relaunch failed: ${it.message}") }
-            val t0 = System.currentTimeMillis()
-            while (MainActivity.instance == null && System.currentTimeMillis() - t0 < 6000) Thread.sleep(100)
-            act = MainActivity.instance
-            if (act == null) {
-                Logs.add("api: relaunch did not produce a UI instance in 6 s — refusing")
-                sseError(out, "Metheus-Qing is not running and could not start itself. Open the app once (and allow Display-over-other-apps in its settings).")
-                return
-            }
-            Logs.add("api: UI instance back in ${System.currentTimeMillis() - t0} ms")
+            } else ctx.startActivity(i)
+        }.onFailure { Logs.add("api: relaunch failed: ${it.message}") }
+        val t0 = System.currentTimeMillis()
+        while (MainActivity.instance == null && System.currentTimeMillis() - t0 < 6000) Thread.sleep(100)
+        act = MainActivity.instance
+        if (act != null) Logs.add("api: UI instance back in ${System.currentTimeMillis() - t0} ms")
+        else Logs.add("api: relaunch did not produce a UI instance in 6 s — refusing")
+        return act
+    }
+
+    /** 认领唯一的一把生成锁：/generate 与 ComfyUI 队列共用，避免两边同时起任务 */
+    @Synchronized private fun claim(act: MainActivity, job: MainActivity.Job): Boolean {
+        if (act.running || active != null) return false
+        active = job; lastFile = null; lastError = null; doneAt = 0; genInfo = null; phase = "queued"; phaseDetail = ""
+        latch = CountDownLatch(1)
+        return true
+    }
+
+    private fun generate(ctx: Context, out: BufferedOutputStream, body: ByteArray) {
+        val act = ensureActivity(ctx)
+        if (act == null) {
+            sseError(out, "Metheus-Qing is not running and could not start itself. Open the app once (and allow Display-over-other-apps in its settings).")
+            return
         }
         if (act.running || active != null) { Logs.add("api: rejected busy (running=${act.running}, api=${active != null})"); sseError(out, "busy: another generation is running"); return }
         val job = try { buildJob(act, JSONObject(String(body, Charsets.UTF_8))) }
         catch (e: Exception) { Logs.add("api: bad request: ${e.message}"); sseError(out, "bad request: ${e.message}"); return }
         if (job.prompt.isBlank()) { Logs.add("api: rejected empty prompt"); sseError(out, "empty prompt"); return }
-
-        active = job; lastFile = null; lastError = null; doneAt = 0; genInfo = null; phase = "queued"; phaseDetail = ""
-        latch = CountDownLatch(1)
+        if (!claim(act, job)) { Logs.add("api: rejected busy (claimed meanwhile)"); sseError(out, "busy: another generation is running"); return }
         val t0 = System.currentTimeMillis()
         writeHead(out, "text/event-stream; charset=utf-8")
         sse(out, """{"type":"progress","step":0,"total_steps":${job.steps},"percent":0}""")
@@ -201,21 +233,22 @@ object ApiServer {
         Logs.add("api: job started (model=${job.model}, ${job.w}×${job.h}, ${job.steps} steps)")
 
         val deadline = System.currentTimeMillis() + 30 * 60 * 1000L
-        var lastPhase = ""
+        var lastPhase = ""; var lastDetail = ""
         while (System.currentTimeMillis() < deadline) {
             if (latch?.await(500, TimeUnit.MILLISECONDS) == true) break
             val ph = phase; val pd = phaseDetail
-            if (ph != lastPhase) { lastPhase = ph   // 阶段变化：推一条阶段事件（脚本浮窗文案源）
+            // 阶段或细节变化都推：编码是同一 phase 下 detail=d/n 递增，只盯 phase 会一条都发不出去
+            if (ph != lastPhase || pd != lastDetail) { lastPhase = ph; lastDetail = pd
                 runCatching { sse(out, "{\"type\":\"phase\",\"phase\":\"$ph\",\"detail\":\"$pd\"}"); out.flush() } }
             val total = act.stepsNow.coerceAtLeast(job.steps)
             val step = act.stepNow.coerceAtLeast(0)
             val pct = if (total > 0) (step * 100 / total).coerceIn(0, 99) else 0
-            runCatching { sse(out, """{"type":"progress","step":$step,"total_steps":$total,"percent":$pct,"phase":"$ph"}"""); out.flush() }
+            runCatching { sse(out, """{"type":"progress","step":$step,"total_steps":$total,"percent":$pct,"phase":"$ph","detail":"$pd"}"""); out.flush() }
         }
         if (latch?.count == 1L) {   // 超时
             Logs.add("api: generation timed out")
             runCatching { sse(out, """{"type":"error","message":"timeout after 30 minutes"}"""); out.flush() }
-            active = null
+            synchronized(this) { active = null }
             return
         }
         val f = lastFile
@@ -261,8 +294,30 @@ object ApiServer {
         runCatching { out.flush() }
     }
 
-    /** 请求里的字段优先；没给 / 0 就用 App 当前设置（只给 prompt 就是极简） */
+    private fun negOf(req: JSONObject): String? = when {
+        req.has("negative_prompt") && !req.isNull("negative_prompt") -> req.optString("negative_prompt", "")
+        req.has("negative") && !req.isNull("negative") -> req.optString("negative", "")
+        else -> null
+    }
+
+    /** 只收提示词：端口只读正/负提示词，其余一律用 App 内当前设置（防止脚本参数把出图搞坏） */
+    private fun promptOnlyJob(act: MainActivity, rawPrompt: String, negative: String?, format: String): MainActivity.Job {
+        val model = (act.prefs.getString("model", "") ?: "").ifEmpty { "krea" }
+        val steps = act.stepsUi.takeIf { it > 0 } ?: act.prefs.getInt("steps", 8)
+        val sz = if (act.sizeW > 0 && act.sizeH > 0) act.sizeW to act.sizeH else act.sizeOf(model, act.prefs.getInt("ratio", 0))
+        var w = sz.first; var h = sz.second
+        act.promptRatioSize(model, rawPrompt, null)?.let { p -> w = p.first; h = p.second }
+        val seed = act.prefs.getString("seed_box", "")?.trim()?.toLongOrNull()
+        return MainActivity.Job(act.expandPromptFor(model, rawPrompt), steps, seed, w, h, model, act.loraList(model),
+            raw = rawPrompt, format = format, negative = negative, cfg = null)
+    }
+
+    /** 请求里的字段优先；没给 / 0 就用 App 当前设置（只给 prompt 就是极简）；api_prompt_only 开着时只读正负提示词 */
     private fun buildJob(act: MainActivity, req: JSONObject): MainActivity.Job {
+        val rawPrompt = req.optString("prompt", "")
+        val format = req.optString("format", "rgb").trim().lowercase()
+        val neg = negOf(req)
+        if (act.prefs.getBoolean("api_prompt_only", false)) return promptOnlyJob(act, rawPrompt, neg, format)
         val model = req.optString("model", "").ifEmpty { act.prefs.getString("model", "") ?: "krea" }
         // 极简模式读界面滑块的实时值（滞后会导致端口一直用上一次点生成时的旧配置）
         val steps = req.optInt("steps", 0).takeIf { it > 0 } ?: act.stepsUi.takeIf { it > 0 } ?: act.prefs.getInt("steps", 8)
@@ -270,7 +325,6 @@ object ApiServer {
         val h0 = req.optInt("height", 0)
         val size = req.optInt("size", 0)
         // 提示词比例识别开着、提示词（原文）里有白名单比例时：它 > 接口的 aspect_ratio > 原有比例设置
-        val rawPrompt = req.optString("prompt", "")
         val promptSize = act.apiPromptRatio(model, rawPrompt, req)
         val (dw, dh) = when {
             promptSize != null -> promptSize
@@ -298,11 +352,13 @@ object ApiServer {
         // 采样器/调度器（可选）：只对这一张生效（不改 App 里的设置）；turbo8/turbo4 仅 MOSS 有效（其余模型会被校验拒绝）
         val reqSampler = req.optString("sampler", "").trim().takeIf { it.isNotEmpty() }
         val reqSched = req.optString("scheduler", "").trim().takeIf { it.isNotEmpty() }
+        // 负向词 / CFG（可选；别名 negative_prompt / negative）：只对这一张生效
+        val cfgIn = req.optDouble("cfg", Double.NaN)
+        val cfg = if (cfgIn.isFinite() && cfgIn > 0) cfgIn.toFloat() else null
         // 关键词自动展开与界面共用同一套函数（对当前模型系列的全部模板生效）；不设长度上限
-        val raw = rawPrompt
-        val expanded = act.expandPromptFor(model, raw)
-        return MainActivity.Job(expanded, steps, seed, w, h, model, loras, raw = raw,
-            format = req.optString("format", "rgb").trim().lowercase(), sampler = reqSampler, scheduler = reqSched)
+        val expanded = act.expandPromptFor(model, rawPrompt)
+        return MainActivity.Job(expanded, steps, seed, w, h, model, loras, raw = rawPrompt,
+            format = format, sampler = reqSampler, scheduler = reqSched, negative = neg, cfg = cfg)
     }
 
     /** aspect_ratio "w:h" → (w, h)：App 常用比例直接用 App 自己的档位（sizeOf 已按模型上限处理）；其它按长边 1344、16 的倍数换算 */
@@ -317,6 +373,275 @@ object ApiServer {
         return if (a >= b) 1344 to r16(1344.0 * b / a) else r16(1344.0 * a / b) to 1344
     }
 
+    // ───────────────────────── ComfyUI 简单工作流（/prompt /history /view /interrupt /queue /system_stats /object_info） ─────────────────────────
+    // 只解析 API-format 的 txt2img 简单图（CheckpointLoaderSimple → CLIPTextEncode×2 → EmptyLatentImage → KSampler → VAEDecode → SaveImage）；
+    // 不执行节点图，遇到其它节点类型直接回复 ComfyUI 风格的 node_errors；接口端口跟随设置的 api_port。
+
+    private fun comfyPrompt(ctx: Context, out: BufferedOutputStream, body: ByteArray) {
+        val act = ensureActivity(ctx)
+        if (act == null) { sendJson(out, JSONObject().put("error", JSONObject().put("message", "Metheus-Qing is not running")).toString(), 503); return }
+        val root = runCatching { JSONObject(String(body, Charsets.UTF_8)) }.getOrNull()
+        if (root == null) { sendJson(out, comfyErrJson(JSONObject(), "bad json"), 400); return }
+        val graph = root.optJSONObject("prompt")
+        if (graph == null) { sendJson(out, comfyErrJson(JSONObject(), "missing prompt graph"), 400); return }
+        val spec = try { parseWorkflow(act, graph) }
+        catch (e: ComfyFail) { Logs.add("api: comfy bad workflow: ${e.message}"); sendJson(out, comfyErrJson(e.nodeErrors, e.message ?: "bad workflow"), 400); return }
+        catch (e: Exception) { Logs.add("api: comfy bad workflow: ${e.message}"); sendJson(out, comfyErrJson(JSONObject(), "bad workflow: ${e.message}"), 400); return }
+        if (spec.job.prompt.isBlank()) { sendJson(out, comfyErrJson(JSONObject(), "empty prompt"), 400); return }
+        val id = java.util.UUID.randomUUID().toString().replace("-", "").take(32)
+        var number = 0
+        synchronized(comfyLock) {
+            if (comfyPending.size >= 32) { sendJson(out, comfyErrJson(JSONObject(), "queue full"), 400); return }
+            number = ++comfyNumber
+            comfyPending.addLast(ComfyJob(id, spec.nodeId, spec.prefix, spec.job, graph, number))
+        }
+        ensureComfyWorker()
+        Logs.add("api: comfy /prompt queued $id (${spec.job.model}, ${spec.job.w}x${spec.job.h}, ${spec.job.steps} steps, negative ${spec.job.negative?.length ?: -1} chars, cfg ${spec.job.cfg})")
+        sendJson(out, JSONObject().put("prompt_id", id).put("number", number).put("node_errors", JSONObject()).toString())
+    }
+
+    private fun comfyErrJson(nodeErrors: JSONObject, message: String): String =
+        JSONObject().put("error", JSONObject().put("type", "prompt_outputs_failed_validation").put("message", message).put("details", message))
+            .put("node_errors", nodeErrors).toString()
+
+    /** 沿 SaveImage → VAEDecode → KSampler → (CLIPTextEncode×2 / EmptyLatentImage / CheckpointLoaderSimple) 反向收集参数 */
+    private fun parseWorkflow(act: MainActivity, graph: JSONObject): ComfySpec {
+        val errs = JSONObject()
+        fun cls(id: String): String = graph.optJSONObject(id)?.optString("class_type", "") ?: ""
+        fun inputs(id: String): JSONObject? = graph.optJSONObject(id)?.optJSONObject("inputs")
+        fun link(v: Any?): String? = (v as? JSONArray)?.takeIf { it.length() >= 1 }?.optString(0, "")?.trim()?.takeIf { it.isNotEmpty() }
+        fun nodeErr(id: String, type: String, msg: String) {
+            errs.put(id, JSONObject()
+                .put("errors", JSONArray().put(JSONObject().put("type", type).put("message", msg).put("details", msg).put("extra_info", JSONObject())))
+                .put("class_type", cls(id)).put("dependent_outputs", JSONArray()))
+        }
+        fun fail(id: String, type: String, msg: String): Nothing { nodeErr(id, type, msg); throw ComfyFail(errs, msg) }
+
+        val saves = ArrayList<String>()
+        graph.keys().forEach { if (cls(it) == "SaveImage") saves.add(it) }
+        if (saves.isEmpty()) {
+            errs.put("_output", JSONObject().put("errors", JSONArray().put(JSONObject().put("type", "no_output").put("message", "simple workflow needs a SaveImage node"))))
+            throw ComfyFail(errs, "no SaveImage node")
+        }
+        if (saves.size > 1) saves.drop(1).forEach { fail(it, "unsupported_node", "only one SaveImage is supported") }
+        val saveId = saves[0]
+        val saveIn = inputs(saveId) ?: JSONObject()
+        val prefix = saveIn.optString("filename_prefix", "Kroma")
+        val decId = link(saveIn.opt("images")) ?: fail(saveId, "missing_input", "SaveImage.images is not linked")
+        if (cls(decId) != "VAEDecode") fail(decId, "unsupported_node", "expected VAEDecode, got ${cls(decId)}")
+        val decIn = inputs(decId) ?: JSONObject()
+        val ksId = link(decIn.opt("samples")) ?: fail(decId, "missing_input", "VAEDecode.samples is not linked")
+        if (cls(ksId) != "KSampler") fail(ksId, "unsupported_node", "expected KSampler (simple workflow), got ${cls(ksId)}")
+        val ks = inputs(ksId) ?: JSONObject()
+        val latId = link(ks.opt("latent_image")) ?: fail(ksId, "missing_input", "KSampler.latent_image is not linked")
+        if (cls(latId) != "EmptyLatentImage") fail(latId, "unsupported_node", "expected EmptyLatentImage, got ${cls(latId)}")
+        val modId = link(ks.opt("model")) ?: fail(ksId, "missing_input", "KSampler.model is not linked")
+        if (cls(modId) != "CheckpointLoaderSimple") fail(modId, "unsupported_node", "expected CheckpointLoaderSimple, got ${cls(modId)}")
+        val posId = link(ks.opt("positive")) ?: fail(ksId, "missing_input", "KSampler.positive is not linked")
+        if (cls(posId) != "CLIPTextEncode") fail(posId, "unsupported_node", "expected CLIPTextEncode, got ${cls(posId)}")
+        val negId = link(ks.opt("negative"))
+        if (negId != null && cls(negId) != "CLIPTextEncode") fail(negId, "unsupported_node", "expected CLIPTextEncode, got ${cls(negId)}")
+        val latIn = inputs(latId) ?: JSONObject()
+        val batch = latIn.optInt("batch_size", 1)
+        if (batch != 1) fail(latId, "unsupported_batch", "batch_size must be 1 (got $batch)")
+        val denoise = ks.optDouble("denoise", 1.0)
+        if (!denoise.isFinite() || denoise < 0.999) fail(ksId, "unsupported_denoise", "img2img (denoise < 1) is not supported: $denoise")
+        val positive = inputs(posId)?.optString("text", "") ?: ""
+        val negative = negId?.let { inputs(it)?.optString("text", "") } ?: ""
+        if (act.prefs.getBoolean("api_prompt_only", false)) return ComfySpec(promptOnlyJob(act, positive, negative.ifEmpty { null }, "rgb"), saveId, prefix)
+        val currentModel = (act.prefs.getString("model", "") ?: "").ifEmpty { "krea" }
+        val model = comfyModel(inputs(modId)?.optString("ckpt_name", "") ?: "", currentModel)
+        val steps = ks.optInt("steps", 0).takeIf { it > 0 } ?: (act.stepsUi.takeIf { it > 0 } ?: act.prefs.getInt("steps", 8))
+        val seed = if (ks.has("seed")) ks.optLong("seed", 0L) else null
+        var w = latIn.optInt("width", 0); var h = latIn.optInt("height", 0)
+        if (w <= 0 || h <= 0) {
+            val sz = if (act.sizeW > 0 && act.sizeH > 0) act.sizeW to act.sizeH else act.sizeOf(model, act.prefs.getInt("ratio", 0))
+            w = sz.first; h = sz.second
+        }
+        act.promptRatioSize(model, positive, null)?.let { p -> w = p.first; h = p.second }
+        val cfgIn = ks.optDouble("cfg", 0.0)
+        val cfg = if (cfgIn.isFinite() && cfgIn > 0) cfgIn.toFloat() else null
+        val sampler = comfySampler(ks.optString("sampler_name", ""))
+        val sched = comfySched(ks.optString("scheduler", ""))
+        return ComfySpec(MainActivity.Job(act.expandPromptFor(model, positive), steps, seed, w, h, model, act.loraList(model), raw = positive,
+            format = "rgb", sampler = sampler, scheduler = sched, negative = negative, cfg = cfg), saveId, prefix)
+    }
+
+    private fun comfyModel(ckpt: String, current: String): String {
+        val s = ckpt.lowercase()
+        return when {
+            s.contains("sdxl") -> "sdxl"
+            s.contains("klein9") || (s.contains("klein") && (s.contains("9b") || s.contains("9 b"))) -> "klein9"
+            s.contains("klein") -> "klein"
+            s.contains("moss") -> "moss"
+            s.contains("anima") -> "anima"
+            s.contains("krea") -> "krea"
+            s.contains("zimage") || s.contains("z-image") || s.contains("z_image") -> "zimage"
+            else -> current
+        }
+    }
+
+    private fun comfySampler(n: String): String? = when (n.trim().lowercase()) {
+        "euler" -> "euler"; "euler_ancestral" -> "euler_ancestral"
+        "dpmpp_2m" -> "dpmpp_2m"; "dpmpp_2m_sde" -> "dpmpp_2m_sde"
+        "res_multistep" -> "res_multistep"; "uni_pc" -> "uni_pc"
+        "lcm" -> "euler"
+        else -> null
+    }
+
+    private fun comfySched(n: String): String? {
+        val v = n.trim().lowercase()
+        return if (v in setOf("simple", "karras", "linear", "exponential", "normal", "sgm_uniform", "beta")) v else null
+    }
+
+    private fun ensureComfyWorker() {
+        if (comfyWorker?.isAlive == true) return
+        synchronized(comfyLock) {
+            if (comfyWorker?.isAlive == true) return
+            comfyWorker = Thread {
+                while (true) {
+                    try {
+                        val act = MainActivity.instance
+                        if (act != null && !act.running && active == null) {
+                            val cj = synchronized(comfyLock) { comfyPending.peekFirst() }
+                            if (cj != null && claim(act, cj.job)) {
+                                val l = latch
+                                synchronized(comfyLock) { comfyPending.removeFirst(); comfyRunning = cj }
+                                runComfy(act, cj, l)
+                                synchronized(comfyLock) { comfyRunning = null }
+                                continue
+                            }
+                        }
+                        Thread.sleep(120)
+                    } catch (_: InterruptedException) { return@Thread }
+                    catch (e: Throwable) { Logs.add("api: comfy worker: ${e.message}"); runCatching { Thread.sleep(300) } }
+                }
+            }.apply { isDaemon = true; name = "comfy-worker"; start() }
+        }
+    }
+
+    private fun runComfy(act: MainActivity, cj: ComfyJob, l: CountDownLatch?) {
+        Logs.add("api: comfy running ${cj.id} (${cj.job.model} ${cj.job.w}x${cj.job.h} ${cj.job.steps} steps)")
+        try { act.runOnUiThread { act.generate(listOf(cj.job)) } }
+        catch (e: Throwable) { markComfy(cj, null, "could not start: ${e.message}"); return }
+        val ok = l?.await(30, TimeUnit.MINUTES) ?: false
+        val f = if (ok) lastFile else null
+        val err = lastError
+        markComfy(cj, f, if (ok) null else (err ?: "generation failed or timed out"))
+    }
+
+    private fun markComfy(cj: ComfyJob, f: File?, err: String?) {
+        val done = f != null && f.isFile
+        val outputs = JSONObject()
+        if (done) {
+            val file = f!!
+            outputs.put(cj.nodeId, JSONObject().put("images", JSONArray().put(JSONObject().put("filename", file.name).put("subfolder", "").put("type", "output"))))
+            synchronized(comfyLock) { comfyFiles[file.name] = file; while (comfyFiles.size > 64) comfyFiles.remove(comfyFiles.keys.first()) }
+        }
+        val messages = JSONArray()
+        if (done) messages.put(JSONArray().put("execution_success").put(JSONObject().put("prompt_id", cj.id)))
+        else messages.put(JSONArray().put("execution_error").put(JSONObject().put("prompt_id", cj.id).put("exception_message", err ?: "generation failed")))
+        val entry = JSONObject()
+            .put("prompt", JSONArray().put(cj.number).put(cj.id).put(JSONObject()).put(JSONObject()).put(JSONArray()))
+            .put("outputs", outputs)
+            .put("status", JSONObject().put("status_str", if (done) "success" else "error").put("completed", true).put("messages", messages))
+        synchronized(comfyLock) {
+            comfyHistory[cj.id] = entry
+            while (comfyHistory.size > 64) comfyHistory.remove(comfyHistory.keys.first())
+        }
+        Logs.add("api: comfy ${cj.id} ${if (done) "ok -> ${f?.name}" else "failed: ${err ?: "no picture"}"}")
+    }
+
+    private fun comfyInterrupt() {
+        val act = MainActivity.instance
+        if (act != null && act.running) {
+            Logs.add("api: /interrupt — stop requested")
+            act.stopRequested = true
+            act.runOnUiThread { runCatching { Engine.abort(true) } }
+        }
+        val dropped = ArrayList<ComfyJob>()
+        synchronized(comfyLock) { while (comfyPending.isNotEmpty()) dropped.add(comfyPending.removeFirst()) }
+        for (cj in dropped) markComfy(cj, null, "interrupted")
+    }
+
+    private fun comfyHistoryOne(id: String): String {
+        val e = synchronized(comfyLock) { comfyHistory[id] } ?: return "{}"
+        return JSONObject().put(id, e).toString()
+    }
+
+    private fun comfyHistoryAll(): String {
+        val o = JSONObject()
+        synchronized(comfyLock) { for ((k, v) in comfyHistory) o.put(k, v) }
+        return o.toString()
+    }
+
+    private fun comfyView(out: BufferedOutputStream, query: String) {
+        val q = HashMap<String, String>()
+        query.split('&').forEach { p ->
+            if (p.isNotEmpty()) {
+                val k = p.substringBefore('='); val v = p.substringAfter('=', "")
+                q[runCatching { java.net.URLDecoder.decode(k, "UTF-8") }.getOrDefault(k)] =
+                    runCatching { java.net.URLDecoder.decode(v, "UTF-8") }.getOrDefault(v)
+            }
+        }
+        val fn = q["filename"]
+        val f = fn?.let { synchronized(comfyLock) { comfyFiles[it] } }
+        if (fn == null || f == null || !f.isFile) {
+            out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()); out.flush(); return
+        }
+        val b = f.readBytes()
+        out.write(("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n").toByteArray())
+        out.write(b); out.flush()
+    }
+
+    private fun comfyQueueJson(): String {
+        val run = JSONArray(); val pend = JSONArray()
+        fun item(cj: ComfyJob) = JSONArray().put(cj.number).put(cj.id).put(JSONObject()).put(JSONObject()).put(JSONArray())
+        synchronized(comfyLock) {
+            comfyRunning?.let { run.put(item(it)) }
+            for (cj in comfyPending) pend.put(item(cj))
+        }
+        return JSONObject().put("queue_running", run).put("queue_pending", pend).toString()
+    }
+
+    private fun comfySystemStats(): String {
+        val sys = JSONObject().put("os", "android").put("comfyui_version", "Metheus-Qing-${BuildConfig.VERSION_NAME}")
+            .put("python_version", "-").put("pytorch_version", "-").put("embedded_python", false).put("argv", JSONArray())
+        val dev = JSONObject().put("name", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".trim()).put("type", "cpu")
+            .put("index", 0).put("vram_total", 0).put("vram_free", 0).put("torch_vram_total", 0).put("torch_vram_free", 0)
+        return JSONObject().put("system", sys).put("devices", JSONArray().put(dev)).toString()
+    }
+
+    private fun comfyObjectInfo(): String {
+        fun options(vararg vals: String): JSONArray = JSONArray().put(JSONArray(vals.toList()))
+        fun intSpec(d: Int, mn: Int, mx: Int, step: Int): JSONArray = JSONArray().put("INT").put(JSONObject().put("default", d).put("min", mn).put("max", mx).put("step", step))
+        fun node(name: String, cat: String, out: List<String>, req: JSONObject, outputNode: Boolean = false): JSONObject =
+            JSONObject().put("input", JSONObject().put("required", req).put("optional", JSONObject()))
+                .put("output", JSONArray(out)).put("output_name", JSONArray(out))
+                .put("name", name).put("display_name", name).put("description", "").put("category", cat)
+                .put("output_node", outputNode).put("python_module", "nodes")
+        val info = JSONObject()
+        info.put("CheckpointLoaderSimple", node("CheckpointLoaderSimple", "loaders", listOf("MODEL", "CLIP", "VAE"),
+            JSONObject().put("ckpt_name", options("krea", "anima", "moss", "klein", "klein9", "zimage", "sdxl"))))
+        info.put("CLIPTextEncode", node("CLIPTextEncode", "conditioning", listOf("CONDITIONING"),
+            JSONObject().put("text", JSONArray().put("STRING").put(JSONObject().put("multiline", true))).put("clip", JSONArray().put("CLIP"))))
+        info.put("EmptyLatentImage", node("EmptyLatentImage", "latent", listOf("LATENT"),
+            JSONObject().put("width", intSpec(1024, 16, 4096, 8)).put("height", intSpec(1024, 16, 4096, 8)).put("batch_size", intSpec(1, 1, 1, 1))))
+        info.put("KSampler", node("KSampler", "sampling", listOf("LATENT"),
+            JSONObject().put("model", JSONArray().put("MODEL")).put("seed", intSpec(0, 0, 0x7FFFFFFF, 1))
+                .put("steps", intSpec(20, 1, 100, 1)).put("cfg", JSONArray().put("FLOAT").put(JSONObject().put("default", 1.0).put("min", 0.0).put("max", 100.0)))
+                .put("sampler_name", options("euler", "euler_ancestral", "dpmpp_2m", "dpmpp_2m_sde", "res_multistep", "uni_pc", "lcm"))
+                .put("scheduler", options("simple", "karras", "linear", "exponential", "normal", "sgm_uniform", "beta"))
+                .put("positive", JSONArray().put("CONDITIONING")).put("negative", JSONArray().put("CONDITIONING"))
+                .put("latent_image", JSONArray().put("LATENT"))
+                .put("denoise", JSONArray().put("FLOAT").put(JSONObject().put("default", 1.0).put("min", 0.0).put("max", 1.0)))))
+        info.put("VAEDecode", node("VAEDecode", "latent", listOf("IMAGE"),
+            JSONObject().put("samples", JSONArray().put("LATENT")).put("vae", JSONArray().put("VAE"))))
+        info.put("SaveImage", node("SaveImage", "image", emptyList(),
+            JSONObject().put("images", JSONArray().put("IMAGE")).put("filename_prefix", JSONArray().put("STRING").put(JSONObject().put("default", "Kroma"))), outputNode = true))
+        return info.toString()
+    }
+
     // ───────────────────────── 工具 ─────────────────────────
 
     private fun writeHead(out: BufferedOutputStream, type: String) {
@@ -324,9 +649,10 @@ object ApiServer {
         out.flush()
     }
 
-    private fun sendJson(out: BufferedOutputStream, json: String) {
+    private fun sendJson(out: BufferedOutputStream, json: String, code: Int = 200) {
         val b = json.toByteArray()
-        out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n").toByteArray())
+        val reason = when (code) { 400 -> "Bad Request"; 404 -> "Not Found"; 503 -> "Service Unavailable"; else -> "OK" }
+        out.write(("HTTP/1.1 $code $reason\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n").toByteArray())
         out.write(b); out.flush()
     }
 

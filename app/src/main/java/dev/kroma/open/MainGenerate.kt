@@ -202,6 +202,7 @@ internal fun MainActivity.generate(jobs: List<Job>) {
                 val tRun = System.currentTimeMillis(); lastTRun = tRun; if (jobs[k].model != "yue") GenStats.start(this@generate)
                 // 这一张自己的采样器/调度器（接口请求带的）：只对这张生效，出图后清掉
                 Advanced.runSampler = jobs[k].sampler; Advanced.runScheduler = jobs[k].scheduler
+                Advanced.runNegative = jobs[k].negative; Advanced.runCfg = jobs[k].cfg
                 val mage = mageEdits(jobs[k].model) && imgRefs().isNotEmpty()   // Mage-Flow：编辑指令模式
                 Logs.add("gen ${jobs[k].model} ${w}x$h steps $steps seed $seed (${k + 1}/$count) · weights ${weightFmt(jobs[k].model)} · encoder ${encFmt(jobs[k].model)}" +
                     (Advanced.custom(jobs[k].model).takeIf { Custom.isFineTune(root, jobs[k].model) }?.let { " · fine-tune $it" } ?: "")); stepNow = -1; stepsNow = steps; runLoras = jobs[k].loras
@@ -284,7 +285,7 @@ internal fun MainActivity.generate(jobs: List<Job>) {
                 ApiServer.notePhase("sampling")
                 val x = if (anima) ag!!.generate(prompt, qtok, steps, seed, preview, onUnit, Advanced.tuning("anima"), init, from, mask) { _, _ -> }
                         else kg!!.generate(prompt, qtok, steps, seed, preview, onUnit, init, from, mask,
-                            Advanced.tuning("krea").takeIf { Advanced.on || Advanced.runSampler != null || Advanced.runScheduler != null }) { _, _ -> }
+                            Advanced.tuning("krea").takeIf { Advanced.on || Advanced.runSampler != null || Advanced.runScheduler != null || Advanced.runCfg != null || Advanced.runNegative != null }) { _, _ -> }
                 if (scout?.cut == true) continue           // only its composition was asked for
                 val doneSteps = ag?.doneSteps ?: kg!!.doneSteps
                 // a stopped run keeps the denoised estimate once it is past half way; earlier it is still a blur
@@ -329,7 +330,7 @@ internal fun MainActivity.generate(jobs: List<Job>) {
             status(tr(R.string.error) + (e.message ?: e.javaClass.simpleName) + tr(R.string.nsettings_send_the_log))
         } finally {
             agKept?.close(); Engine.dropBaked(); Engine.vdecDrop(); Logs.diagEnd(); GenStats.stop(); runPromptRaw = null; runLoras = null
-            Advanced.runSampler = null; Advanced.runScheduler = null
+            Advanced.runSampler = null; Advanced.runScheduler = null; Advanced.runNegative = null; Advanced.runCfg = null
             // a picture asked for over the local API: answered (the picture, or why there is none: stopped, filtered, an error)
             ApiServer.finish(made > 0, null)   // mod: 接口任务在这里收尾
             GenService.stop(this, if (made > 0) tr(if (prefs.getBoolean("auto_save", false)) R.string.picture_s_saved else R.string.picture_s_ready, made) else null)
@@ -436,13 +437,14 @@ internal fun MainActivity.makeZImage(root: File, qtok: QwenTok, prompt: String, 
         Logs.add("  text ${ids.size} tokens · ${(System.currentTimeMillis() - t0) / 1000.0}s · " + hid.let { c -> var bad = 0; var mx = 0f; for (v in c) { if (!v.isFinite()) bad++ else if (kotlin.math.abs(v) > mx) mx = kotlin.math.abs(v) }; "max|x| %.2f · NaN/inf $bad of ${c.size}".format(mx) })
         val preview = { x: FloatArray -> runCatching { ZImageGen.preview(x, w, h) }.getOrNull()?.let { p -> showPreview(p) }; Unit }
         // the extended settings: a sampler, a schedule, shift and CFG (with the negative) of the user's; off, the release's own sigmas
-        val sig = if (!Advanced.on) ZImageGen.sigmas(steps) else Sched.forSampler(tune.sampler, steps, tune.shift, tune.scheduler)
+        val runSched = Advanced.on || Advanced.runSampler != null || Advanced.runScheduler != null
+        val sig = if (!runSched) ZImageGen.sigmas(steps) else Sched.forSampler(tune.sampler, steps, tune.shift, tune.scheduler)
         val n = sig.size - 1
         val negIds = if (tune.usesCfg) ZImageGen.promptIds(qtok, tune.negative) else null
         val negHid = negIds?.let { g.encode(File(b, "kte"), it) }
         if (Advanced.on) Logs.add("  $tune")
         val nb = 32; val total = n * nb
-        g.generate(hid, ids.size, seed, sig, tune.sampler, tune.cfg.toFloat(), if (Advanced.on) tune.shift else ZImageGen.SHIFT, negHid, negIds?.size ?: 0, { stopRequested }, preview) { i, u ->
+        g.generate(hid, ids.size, seed, sig, tune.sampler, tune.cfg.toFloat(), if (runSched) tune.shift else ZImageGen.SHIFT, negHid, negIds?.size ?: 0, { stopRequested }, preview) { i, u ->
             stepNow = i; stepsNow = n
             val done = i * nb + u
             if (d1 < 0 || done < d1) { t1 = System.currentTimeMillis(); d1 = done; runOnUiThread { bar.isIndeterminate = false; bar.max = total * 100 } }   // the first report seen, not done == 1: grouped reports or an img2img skip it (t1 stayed 0: millions of minutes)
@@ -554,7 +556,8 @@ internal fun MainActivity.makeMoss(root: File, prompt: String, steps0: Int, seed
     // HaDeS-MOSS-Turbo (the default) or, chosen in extended mode, any shared sampler on the model as released
     // the mode off and the built-in model drawing: its turbo, whatever fine-tune is chosen for the mode (its settings are not this model's)
     val ft = Custom.isFineTune(root, "moss"); val steps = steps0
-    val tune0 = if (!Advanced.on && !ft) Advanced.MOSS_TURBO.let { Advanced.Tuning(it.sampler, it.scheduler, it.shift.toDouble(), it.cfg.toDouble(), "") } else Advanced.tuning("moss")
+    val apiTune = Advanced.runSampler != null || Advanced.runScheduler != null || Advanced.runCfg != null || Advanced.runNegative != null
+    val tune0 = if (!Advanced.on && !ft && !apiTune) Advanced.MOSS_TURBO.let { Advanced.Tuning(it.sampler, it.scheduler, it.shift.toDouble(), it.cfg.toDouble(), "") } else Advanced.tuning("moss")
     // a fine-tune with a speed-up merged in: the turbo's settings, never its LoRA (a preset or the graph may still ask for it)
     val merged = ft && Custom.merged(root, Advanced.custom("moss"))
     // HaDeS-MOSS-Turbo: its LoRA (moss_bundle/turbo8 or turbo4) and its fixed settings, euler / simple / shift 5 / CFG 1 (no negative)

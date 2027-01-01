@@ -1,5 +1,17 @@
 # Changes in this fork
 
+## 0.13.2-hex.47（只收提示词模式 + ComfyUI 简单工作流兼容）
+
+- **只收提示词模式**（设置 → 接口区「端口只接收提示词」，pref `api_prompt_only`，默认关）：打开后 `/generate` 与 ComfyUI `/prompt` 都只读取正/负提示词（`prompt` 与 `negative_prompt`/`negative`；负向词为空时用 App 自己的），模型/步数/尺寸/种子/LoRA/采样器/CFG 全部按 App 内当前设置；`format`（返回编码）例外，仍生效。关闭 = 原极简模式（给了就用、没给用 App）。
+- **负向词与 CFG 接入**：`/generate` 新增 `negative_prompt`（别名 `negative`）与 `cfg` 字段，只对本次生效（此前脚本发的这两项被忽略）；Job 增加 `negative`/`cfg`，Advanced 增加 `runNegative`/`runCfg` 单张覆盖。
+- **ComfyUI 简单工作流兼容（同一端口，跟随设置里的端口）**：`POST /prompt`、`GET /history/{id}`、`GET /history`、`GET /view`、`POST /interrupt`、`GET /queue`、`GET /system_stats`、`GET /object_info`。只解析 API-format txt2img 简单图（CheckpointLoaderSimple → CLIPTextEncode×2 → EmptyLatentImage → KSampler → VAEDecode → SaveImage），其它节点回 ComfyUI 风格 `node_errors`（400）。异步 FIFO 队列（上限 32，与 /generate 共用单任务锁），完成后 `/history` 给出 outputs（filename 供 `/view` 取 PNG）。ckpt_name 关键词映射模型、认不出用当前模型；sampler/scheduler 不认识的回退 App 配置；denoise 只接受 1.0；batch_size 只接受 1。
+- 文档：`docs/API.md` 与 `API-端口使用说明.md` 新增「只收提示词模式」「ComfyUI 简单工作流兼容」两节并补齐 `negative_prompt`/`cfg` 字段。
+
+## 0.13.2-hex.46-tst（bug 修复）
+
+- 8081 阶段细节：phase 或 detail 变化都推 phase 事件，progress 事件带 `detail`/`total_steps`——编码逐层（d/n）进度恢复；MOSS 的 refiner 内部网络归入 encoding 阶段，精修完成立刻切 sampling（此前整个采样期 phase 停在 refiner，浮窗显示「提示词精修中」）。
+- 配套酒馆脚本 v8.0 fix2：浮窗只显示三档（编码 d/n、采样 步 x/总、解码/放大）；按 `activeTaskHash` 更新对应楼层浮窗，手动测试不串楼层。
+
 ## 0.13.2-hex.44-tst（bug 修复）
 
 - **激活词支持提示词权重**：提示词里触发词后带 `:0.8` / `：1`（中英文冒号均可）时，自动挂载/已挂载的该 LoRA 用提示词权重；不带时用已调整好的（或记忆的）强度。权重限 0.1～5，越界忽略用记忆值。已挂载的自动 LoRA 提示词改权重也会即时生效（下一张图）。

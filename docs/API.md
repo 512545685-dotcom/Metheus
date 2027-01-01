@@ -71,6 +71,8 @@ http://127.0.0.1:8081
 | `loras` | array | 可选。`["名"]`（强度 100）或 `[{"name":"名","pct":80}]`；**不传则继承 App 当前加载的 LoRA** |
 | `aspect_ratio` | string | 如 `"9:16"`；App 的七个常用比例用其档位尺寸，其它按长边 1344、16 的倍数换算 |
 | `sampler` / `scheduler` | string | **只对本次生效**（不改 App 设置）。sampler：`turbo8`/`turbo4`（仅 MOSS）、`er_sde`、`euler`、`euler_ancestral`、`dpmpp_2m`、`dpmpp_2m_sde`、`res_multistep`、`uni_pc`；scheduler：`simple`、`karras`、`linear`、`exponential`、`normal`、`sgm_uniform`、`beta`。写错忽略 |
+| `negative_prompt` / `negative` | string | 负向提示词（别名二者都认，`negative_prompt` 优先）；没给用 App 的负向词（扩展设置） |
+| `cfg` | number | 只对本次生效的 CFG（>0）；没给用 App 的 CFG |
 | `resolution_sum` | int | 1024–4096、64 的倍数；App 端会再校验。见下面的「提示词比例识别」 |
 | `format` | string | `"jpeg"` = complete 的 `image` 是 JPEG base64（并带 `"img":"jpeg"`）；不传 = 裸 RGB base64（旧行为） |
 
@@ -125,7 +127,66 @@ curl -N -s -X POST http://127.0.0.1:8081/generate \
 {"type":"error","message":"..."}
 ```
 
-## 5. 示例代码
+## 5. 只收提示词模式（App 设置开关）
+
+设置 → 接口区 → **「端口只接收提示词」**（pref `api_prompt_only`，默认关；热生效）。开关对 `/generate` 与 ComfyUI `/prompt` 都生效，只读取请求里的两段文本：
+
+- 正提示词：`prompt`（ComfyUI：`KSampler.positive` 指向的 `CLIPTextEncode.text`）
+- 负提示词：`negative_prompt` 或别名 `negative`（ComfyUI：`KSampler.negative` 指向的 `CLIPTextEncode.text`；为空则用 App 自己的负向词）
+
+其余字段（`model/steps/seed/width/height/size/aspect_ratio/resolution_sum/sampler/scheduler/cfg/loras/denoise_strength/show_diffusion_process` 等）**一律忽略**，全部按 App 内当前设置：当前模型、步数滑块、尺寸/比例（含「按提示词里的比例」开关）、种子框（空=随机）、当前 LoRA、采样器/调度器/shift/CFG/负向词（扩展设置那套）。
+
+例外：`format` 是返回编码（rgb/jpeg），两种模式都生效，不影响出图结果。
+
+关闭（默认）= 极简兼容：支持范围内的字段给了就用、没给用 App 当前值。当前支持：`prompt`、`negative_prompt`/`negative`、`steps`、`seed`、`width`+`height`、`size`、`aspect_ratio`、`resolution_sum`、`model`、`loras`、`sampler`、`scheduler`、`cfg`、`format`（`negative_prompt`/`cfg` 自 0.13.2-hex.47 起才接）。
+
+## 6. ComfyUI 简单工作流兼容（同一端口）
+
+端口跟随设置里的接口端口（默认 8081；`api_lan` 同样作用于这些端点）。只接受 **API-format 的 txt2img 简单图**，当成参数容器解析，不执行节点图。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/prompt` | 收 `{"prompt": {节点图}, "client_id": "..."}`，校验入队后立即返回 `{"prompt_id":"…","number":N,"node_errors":{}}` |
+| GET | `/history/{prompt_id}` | 未完成返回 `{}`；完成返回 `{id: {prompt, outputs, status}}` |
+| GET | `/history` | 全部历史（最多 64 条） |
+| GET | `/view?filename=…&subfolder=&type=output` | 返回 PNG（filename 来自 outputs） |
+| POST | `/interrupt` | 停止当前任务并清空排队（被清的 prompt 记为中断） |
+| GET | `/queue` | `{"queue_running": […], "queue_pending": […]}` |
+| GET | `/system_stats` | 最小桩 |
+| GET | `/object_info` | 白名单节点的最小描述 |
+
+**工作流白名单**（沿 SaveImage 反向追踪，断开的孤点忽略）：`CheckpointLoaderSimple`、`CLIPTextEncode`×2、`EmptyLatentImage`、`KSampler`、`VAEDecode`、`SaveImage`。链上出现任何其它节点 → HTTP 400 + ComfyUI 风格 `error` + `node_errors`（节点 id / class_type / 原因）。
+
+参数映射：
+
+- 文本：`KSampler.positive` / `negative` → `CLIPTextEncode.text`
+- 尺寸：`EmptyLatentImage.width/height`；`batch_size` 只接受 1
+- `steps` / `seed` / `cfg`：`KSampler` 对应输入
+- `sampler_name`：`euler`、`euler_ancestral`、`dpmpp_2m`、`dpmpp_2m_sde`、`res_multistep`、`uni_pc` 原样，`lcm` → `euler`；不认识 → 回退 App 配置
+- `scheduler`：`simple`/`karras`/`linear`/`exponential`/`normal`/`sgm_uniform`/`beta`；不认识 → 回退 App 配置
+- `denoise` 只接受 ≈1.0（img2img 返回不支持）
+- `ckpt_name`：关键词映射 `sdxl` / `klein` / `klein9` / `zimage` / `moss` / `anima` / `krea`，认不出来用 App 当前模型
+- LoRA：工作流里的 LoraLoader 不支持（会报 node_errors）；用 App 当前挂载
+
+执行：`/prompt` 立即返回；App 内部 FIFO 串行（一次一张，和界面 / `/generate` 共用一把锁；pending 上限 32）。`/generate` 忙时仍返回 `busy` 错误。只收提示词模式打开时，`/prompt` 也只取上面两段文本。
+
+```bash
+curl -s -X POST http://127.0.0.1:8081/prompt -H 'Content-Type: application/json' -d '{"prompt": {
+ "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "sdxl"}},
+ "2": {"class_type": "CLIPTextEncode", "inputs": {"text": "a cat", "clip": ["1", 1]}},
+ "3": {"class_type": "CLIPTextEncode", "inputs": {"text": "", "clip": ["1", 1]}},
+ "4": {"class_type": "EmptyLatentImage", "inputs": {"width": 1024, "height": 1024, "batch_size": 1}},
+ "5": {"class_type": "KSampler", "inputs": {"seed": 42, "steps": 20, "cfg": 7, "sampler_name": "euler", "scheduler": "simple", "denoise": 1,
+       "model": ["1", 0], "positive": ["2", 0], "negative": ["3", 0], "latent_image": ["4", 0]}},
+ "6": {"class_type": "VAEDecode", "inputs": {"samples": ["5", 0], "vae": ["1", 2]}},
+ "7": {"class_type": "SaveImage", "inputs": {"images": ["6", 0], "filename_prefix": "Kroma"}}
+}}'
+# → {"prompt_id":"…","number":1,"node_errors":{}}
+curl -s http://127.0.0.1:8081/history/<prompt_id>
+curl -s -o out.png "http://127.0.0.1:8081/view?filename=<outputs 里的 filename>&type=output"
+```
+
+## 7. 示例代码
 
 ### 5.1 存成 PNG（Python，纯标准库）
 
@@ -200,7 +261,7 @@ for (;;) {
 }
 ```
 
-## 6. 并发
+## 8. 并发
 
 **同一时间只跑一个任务**：接口与界面生成共用一把锁。忙时 `/generate` 直接返回：
 
@@ -210,7 +271,7 @@ for (;;) {
 
 调用方应串行，或先用 `/status` 的 `busy` 判断。
 
-## 7. 排错
+## 9. 排错
 
 | 现象 | 原因 / 处理 |
 |---|---|
@@ -221,7 +282,7 @@ for (;;) {
 | 尺寸不对 | 超出模型限制时按 App 规则修正，以 `complete` 返回的宽高为准 |
 | 端口被占用 | 设置 → 接口端口，换一个 |
 
-## 8. 与其它实现的差异
+## 10. 与其它实现的差异
 
 | | LocalDream / HexAnima | 本接口 |
 |---|---|---|
@@ -237,7 +298,10 @@ for (;;) {
 A local HTTP API for this fork: `http://127.0.0.1:8081` (configurable in Settings).
 
 - `GET /status`, `GET /props`, `GET /last.png`
-- `POST /generate` with JSON `{prompt, steps?, seed?, width?, height?, size?, model?}` → SSE
-  (`progress` / `complete` / `error`); only `prompt` is required, everything else falls back to the app's current settings
+- `POST /generate` with JSON `{prompt, negative_prompt?, steps?, seed?, width?, height?, size?, model?, cfg?, sampler?, scheduler?, loras?, format?}` → SSE
+  (`progress` / `phase` / `complete` / `error`); only `prompt` is required, everything else falls back to the app's current settings
+- Prompt-only mode (Settings → local API): only the positive and negative prompts are read; all other settings follow the app
+- ComfyUI subset on the same port: `POST /prompt`, `GET /history/{id}`, `GET /view`, `POST /interrupt`, `GET /queue`, `GET /system_stats`, `GET /object_info`
+  — simple txt2img workflows only (CheckpointLoaderSimple / CLIPTextEncode ×2 / EmptyLatentImage / KSampler / VAEDecode / SaveImage)
 - `complete.image` is **raw RGB** (3 bytes per pixel, no alpha), like LocalDream; `/last.png` serves the PNG file
 - One generation at a time; the app must have been opened once and its process must be alive (enable the 1×1 keep-alive window)

@@ -320,6 +320,13 @@ internal fun MainActivity.settings() {
         want
     }
     val lanRow = column(note(tr(R.string.api_lan_hint)), lanSw.view).apply { setPadding(0, px(8), 0, 0) }
+    // 端口只收提示词：只读取正/负提示词，其余参数（模型/步数/尺寸/种子/LoRA/采样器/CFG）全按 App 内设置
+    val promptOnlySw = toggle(tr(R.string.api_prompt_only), prefs.getBoolean("api_prompt_only", false)) { want ->
+        prefs.edit().putBoolean("api_prompt_only", want).apply()
+        status(if (want) tr(R.string.api_prompt_only_on) else tr(R.string.api_prompt_only_off))
+        want
+    }
+    val promptOnlyRow = column(note(tr(R.string.api_prompt_only_hint)), promptOnlySw.view).apply { setPadding(0, px(8), 0, 0) }
     // 1x1 overlay: keeps the process from being frozen in the background (the local API and a running generation)
     val overlay = toggle(tr(R.string.api_overlay), prefs.getBoolean("api_overlay", false)) { want ->
         prefs.edit().putBoolean("api_overlay", want).apply()
@@ -412,6 +419,7 @@ internal fun MainActivity.settings() {
         button(tr(R.string.api_port)) { apiPortDialog() },
         note(tr(R.string.api_port_hint)),
         lanRow,
+        promptOnlyRow,
         overlay.view,
         button(tr(R.string.send_the_log)) { bugReport() }).toTypedArray())
     // the app's version small and grey beside the title, to quote in a report (on the same baseline as "Settings")

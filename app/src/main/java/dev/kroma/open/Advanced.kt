@@ -137,12 +137,19 @@ object Advanced {
     /** one request's own sampling (the local API's script-sent sampler/scheduler): that picture only, nothing is saved */
     @Volatile var runSampler: String? = null
     @Volatile var runScheduler: String? = null
+    /** 本次请求的负向词 / CFG（接口给的）：只这一张生效，生成后清掉 */
+    @Volatile var runNegative: String? = null
+    @Volatile var runCfg: Float? = null
 
     /** the model's own settings for [k], whatever the user set */
     fun tuningDefault(k: String): Defaults { val was = kind; kind = k; try { return defaults() } finally { kind = was } }
     /** off: the model's own settings (a fine-tune only draws in the mode, so that is the built-in turbo one) */
-    fun tuning() = if (!on) defaults().let { Tuning(runSampler?.takeIf { v -> v in samplers() } ?: it.sampler, runScheduler?.takeIf { v -> v in schedulers() } ?: it.scheduler, it.shift.toDouble(), it.cfg.toDouble(), "") }
-        else Tuning(runSampler?.takeIf { v -> v in samplers() } ?: sampler, runScheduler?.takeIf { v -> v in schedulers() } ?: scheduler, shift.toDouble(), cfg.toDouble(), negative)
+    fun tuning(): Tuning {
+        val c = runCfg?.takeIf { it.isFinite() && it > 0f }?.toDouble()
+        val n = runNegative
+        return if (!on) defaults().let { Tuning(runSampler?.takeIf { v -> v in samplers() } ?: it.sampler, runScheduler?.takeIf { v -> v in schedulers() } ?: it.scheduler, it.shift.toDouble(), c ?: it.cfg.toDouble(), n ?: "") }
+        else Tuning(runSampler?.takeIf { v -> v in samplers() } ?: sampler, runScheduler?.takeIf { v -> v in schedulers() } ?: scheduler, shift.toDouble(), c ?: cfg.toDouble(), n ?: negative)
+    }
 
     /**
      * The badge, drawn from the same shapes as the design (an SVG of 66 x 26 units): a slanted dark plate, an accent band down the

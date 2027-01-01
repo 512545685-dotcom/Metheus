@@ -793,4 +793,8 @@
     <string name="prompt_ratio_recognition">"Follow the ratio in the prompt"</string>
     <string name="prompt_ratio_hint">"The ratio comes from the prompt: without one in the prompt, this does nothing."</string>
     <string name="importing_streaming">"Downloading and converting as it comes…"</string>
+    <string name="api_prompt_only">"Only prompts from the port"</string>
+    <string name="api_prompt_only_hint">"On: the local API (8081 / ComfyUI /prompt) takes only the positive and negative prompts — model, steps, size, seed, LoRA, sampler and CFG all follow the app’s own settings. Off: the normal minimal mode — a parameter that is sent is used, a missing one falls back to the app."</string>
+    <string name="api_prompt_only_on">"Port calls now take only the prompts"</string>
+    <string name="api_prompt_only_off">"Port calls are back to the normal minimal mode"</string>
 </resources>

@@ -147,7 +147,6 @@ class MossGen(private val dir: File, private val log: (String) -> Unit = {}) : A
             val no = LongArray(8) { i -> shapes["$p.${i / 4}.${listOf("norm1", "q_norm", "k_norm", "norm2")[i % 4]}.weight"]!!.second }
             val out = FloatArray(t * D); val t0 = android.os.SystemClock.uptimeMillis()
             val r = Engine.mossRefine(aux, hidden, t, wo, bo, no, ph, out)
-            ApiServer.notePhase("refiner")
             if (r == 0 && out.all { it.isFinite() }) { log("moss: refiner on the engine, $t rows, ${android.os.SystemClock.uptimeMillis() - t0} ms"); if (key != null) rcachePut("$key|$t", out); return out }
             log("moss: engine refiner ${if (r == 0) "gave non-finite values" else "failed ($r)"}, the CPU path instead")
         }.onFailure { log("moss: engine refiner skipped (${it.message}), the CPU path instead") }
@@ -285,11 +284,13 @@ class MossGen(private val dir: File, private val log: (String) -> Unit = {}) : A
                      refineKey: String? = null, negRefineKey: String? = null): FloatArray {
         val n = gh * gw; val useCfg = cfg > 1.0001f && negHidden != null
         var t0 = System.currentTimeMillis()
+        ApiServer.notePhase("encoding")   // refiner 属于文本编码段（不单列阶段）
         val txt = refine(hidden, t, gh, gw, refineKey); val ntxt = if (useCfg) refine(negHidden!!, negT, gh, gw, negRefineKey) else null
         val refMs = System.currentTimeMillis() - t0
         GenStats.stage("refiner", refMs)
         GenStats.stage("refiner_end", t0 + refMs)   // 绝对时刻：调用方用它切分 DiT 的纯去噪段
         log("  text refiner · ${refMs / 1000.0}s")
+        ApiServer.notePhase("sampling")   // 精修完成后进采样：此前 refiner 挂在 phase 上，整个采样期脚本都显示"提示词精修中"
         val l = rows(n + maxOf(t, if (useCfg) negT else 0))
         val rng = java.util.Random(seed)
         val n0 = if (init == null) null else FloatArray(C * n) { rng.nextGaussian().toFloat() }

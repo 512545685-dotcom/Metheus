@@ -789,4 +789,8 @@
     <string name="prompt_ratio_recognition">"按提示词里的比例出图"</string>
     <string name="prompt_ratio_hint">"比例取自提示词：提示词里没有比例时，这一项不生效。"</string>
     <string name="importing_streaming">"边下载边转换…"</string>
+    <string name="api_prompt_only">"端口只接收提示词"</string>
+    <string name="api_prompt_only_hint">"打开后，本地接口（含 ComfyUI /prompt）只读取正向/负向提示词；模型、步数、尺寸、种子、LoRA、采样器、CFG 全部按 App 内当前设置。关闭为正常极简模式：给了的参数就用，没给的就用 App 设置。"</string>
+    <string name="api_prompt_only_on">"端口调用改为只接收提示词"</string>
+    <string name="api_prompt_only_off">"端口调用恢复为极简模式"</string>
 </resources>

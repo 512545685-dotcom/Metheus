@@ -28,6 +28,12 @@ jobs:
       - name: Install Android NDK
         run: |
           set -e
+          # [YSY_USE_PREBUILT_SO]
+          if [ -f "app/src/main/jniLibs/arm64-v8a/libkconv.so" ] && [ -f "app/src/main/jniLibs/arm64-v8a/libkengine.so" ]; then
+            echo "[INFO] 使用预编译引擎 .so，跳过编译 Kengine"
+            ls -la app/src/main/jniLibs/arm64-v8a/
+            exit 0
+          fi
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           ls -la "$SDK_ROOT/ndk" 2>/dev/null || true
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"

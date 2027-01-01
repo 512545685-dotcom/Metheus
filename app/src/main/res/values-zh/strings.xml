@@ -798,8 +798,8 @@
     <string name="ptpl_fixed_head_hint">"写注入关键词，中英文逗号分隔；头部关键词和尾部关键词都能写"</string>
     <string name="ptpl_fixed_tail_hint">"写注入关键词，中英文逗号分隔；头部关键词和尾部关键词都能写"</string>
     <string name="ptpl_fixed_hint">"这些关键词对应的模板文本，无论提示词里有没有这些关键词，生图时都会固定拼到正面提示词的头/尾部；总注入关键词不能写进来。"</string>
-    <string name="ptpl_fixed_save">"保存固定注入"</string>
-    <string name="ptpl_fixed_saved">"固定注入已保存"</string>
+    <string name="ptpl_fixed_switch">"固定注入（头/尾）"</string>
+    <string name="ptpl_fixed_switch_hint">"关闭后：头/尾固定注入停用（常规关键词展开不受影响）。修改即保存。"</string>
     <string name="ptpl_fixed_global">"「%1$s」里不能用总注入关键词：%2$s"</string>
     <string name="ptpl_fixed_unknown">"「%1$s」里没有这个注入关键词：%2$s"</string>
     <string name="ptpl_fixed_empty">"「%1$s」的关键词 %2$s 对应模板文本为空"</string>

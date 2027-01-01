@@ -3,6 +3,7 @@ package dev.kroma.open
 import android.app.AlertDialog
 import android.graphics.Typeface
 import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -47,6 +48,7 @@ internal class PromptTplState(val templates: MutableList<PromptTpl>, var selecte
 private const val PT_KEY = "prompt_tpl_"
 private const val PT_INJ_KEY = "prompt_inj_"
 private const val PT_ON_KEY = "prompt_tpl_on"
+private const val PT_FIXED_KEY = "prompt_tpl_fixed"
 
 internal fun MainActivity.ptplState(series: String): PromptTplState {
     val o = runCatching { org.json.JSONObject(prefs.getString(PT_KEY + series, "{}") ?: "{}") }.getOrNull() ?: org.json.JSONObject()
@@ -76,6 +78,9 @@ internal fun MainActivity.ptplWrite(series: String, st: PromptTplState) {
 internal fun MainActivity.ptplList(series: String): MutableList<PromptTpl> = ptplState(series).templates
 internal fun MainActivity.ptplSelected(series: String): String = ptplState(series).selected
 internal fun MainActivity.ptplEnabled(): Boolean = prefs.getBoolean(PT_ON_KEY, true)
+
+/** 固定注入独立开关（默认开；关掉后头/尾固定注入停用，常规关键词展开不受影响） */
+internal fun MainActivity.ptplFixedEnabled(): Boolean = prefs.getBoolean(PT_FIXED_KEY, true)
 
 internal fun MainActivity.ptplSetSelected(series: String, id: String) {
     val st = ptplState(series); st.selected = id; ptplWrite(series, st)
@@ -153,7 +158,7 @@ internal fun MainActivity.expandPromptFor(model: String, raw: String): String {
         val re = Regex(keys.joinToString("|") { Regex.escape(it) })
         s = tidyPrompt(re.replace(s) { m -> map[m.value] ?: m.value })
     }
-    if (st.fixedHead.isBlank() && st.fixedTail.isBlank()) return s
+    if (!ptplFixedEnabled() || (st.fixedHead.isBlank() && st.fixedTail.isBlank())) return s
     fun fixedText(kw: String): String? {
         for (t in st.templates) {
             if (t.headerKw.trim() == kw) return t.header.trim().takeIf { it.isNotEmpty() }
@@ -349,25 +354,46 @@ internal fun MainActivity.promptTemplatesDialog(promptEt: EditText? = null, afte
         }
         ptplPut(list, sw.view, 0)
         ptplPut(list, note(tr(R.string.ptpl_switch_hint), 12f))
-        // 头部/尾部固定注入关键词块（受上面的关键词注入总开关控制）
+        // 头部/尾部固定注入：独立开关 + 输入即存（非法关键词保存时弹窗报错并回退）
+        val fixedSw = toggle(tr(R.string.ptpl_fixed_switch), ptplFixedEnabled()) { want ->
+            prefs.edit().putBoolean(PT_FIXED_KEY, want).apply(); want
+        }
+        ptplPut(list, fixedSw.view)
+        ptplPut(list, note(tr(R.string.ptpl_fixed_switch_hint), 12f))
         val fixedHeadEt = ptplField(tr(R.string.ptpl_fixed_head_hint), st.fixedHead, multi = true)
         val fixedTailEt = ptplField(tr(R.string.ptpl_fixed_tail_hint), st.fixedTail, multi = true)
         ptplPut(list, note(tr(R.string.ptpl_fixed_head), 12f))
         ptplPut(list, fixedHeadEt)
         ptplPut(list, note(tr(R.string.ptpl_fixed_tail), 12f))
         ptplPut(list, fixedTailEt)
-        ptplPut(list, ptplSmallButton(tr(R.string.ptpl_fixed_save)) {
+        // 输入即保存：停顿 600ms 落盘；合法才写入，非法弹窗报错并把输入回退到上次保存值
+        var saveJob: Runnable? = null
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        fun saveFixed() {
             val err = ptplFixedError(series, fixedHeadEt.text.toString(), fixedTailEt.text.toString())
             if (err != null) {
                 val d = AlertDialog.Builder(this).setMessage(err).setPositiveButton("OK", null).show()
                 ptplStyle(d)
-                return@ptplSmallButton
+                val st2 = ptplState(series)
+                if (fixedHeadEt.text.toString().trim() != st2.fixedHead) fixedHeadEt.setText(st2.fixedHead)
+                if (fixedTailEt.text.toString().trim() != st2.fixedTail) fixedTailEt.setText(st2.fixedTail)
+                return
             }
             val st2 = ptplState(series)
             st2.fixedHead = fixedHeadEt.text.toString().trim(); st2.fixedTail = fixedTailEt.text.toString().trim()
             ptplWrite(series, st2)
-            status(tr(R.string.ptpl_fixed_saved))
-        })
+        }
+        val watcher = object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(e: android.text.Editable?) {
+                saveJob?.let { handler.removeCallbacks(it) }
+                val r = Runnable { saveFixed() }; saveJob = r
+                handler.postDelayed(r, 600)
+            }
+        }
+        fixedHeadEt.addTextChangedListener(watcher)
+        fixedTailEt.addTextChangedListener(watcher)
         ptplPut(list, note(tr(R.string.ptpl_fixed_hint), 12f))
         if (st.templates.isEmpty()) ptplPut(list, note(tr(R.string.ptpl_none)))
         for (t in st.templates) {

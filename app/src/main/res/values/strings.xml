@@ -802,8 +802,8 @@
     <string name="ptpl_fixed_head_hint">"Injection keywords, separated by commas (header and footer keywords both accepted)"</string>
     <string name="ptpl_fixed_tail_hint">"Injection keywords, separated by commas (header and footer keywords both accepted)"</string>
     <string name="ptpl_fixed_hint">"These keywords' template texts are always attached to the head/tail of the positive prompt, whether or not the prompt contains the keywords. The total keyword cannot be used here."</string>
-    <string name="ptpl_fixed_save">"Save fixed injection"</string>
-    <string name="ptpl_fixed_saved">"Fixed injection saved"</string>
+    <string name="ptpl_fixed_switch">"Fixed injection (head/tail)"</string>
+    <string name="ptpl_fixed_switch_hint">"Off: the head/tail fixed injection is skipped (regular keyword expansion is not affected). Edits save as you type."</string>
     <string name="ptpl_fixed_global">"\"%1$s\" cannot use a total keyword: %2$s"</string>
     <string name="ptpl_fixed_unknown">"\"%1$s\" has no such injection keyword: %2$s"</string>
     <string name="ptpl_fixed_empty">"The keyword %2$s in \"%1$s\" has empty template text"</string>

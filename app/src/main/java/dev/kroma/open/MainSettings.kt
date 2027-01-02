@@ -688,9 +688,10 @@ internal fun MainActivity.applyPictureMeta(text: String) {
     if (m.isNotEmpty()) o.optJSONArray("loras")?.let { a -> setLoraList(m, (0 until a.length()).map { i -> a.getJSONObject(i).let { j -> j.getString("name") to j.optInt("pct", 100) } }); got.add("LoRA") }
         ?: o.optString("lora").takeIf { it.isNotEmpty() && m.isNotEmpty() }?.let { setLoraList(m, listOf(it to (o.optDouble("lora_strength", 100.0)).toInt())); got.add("LoRA") }
     // the sampling where the extended settings are on (they are what it is read from there)
-    if (Advanced.on && m in setOf("klein", "klein9") && o.optString("finetune").let { f -> f.isNotEmpty() && Custom.list(models.root, m).any { it.name == f } }) Advanced.setCustom(m, o.optString("finetune"))
+    if (Advanced.on && m in setOf("anima", "krea", "moss", "klein", "klein9", "sdxl", "zimage") && o.optString("finetune").let { f -> f.isNotEmpty() && Custom.list(models.root, m).any { it.name == f } }) Advanced.setCustom(m, o.optString("finetune"))
     if (Advanced.on && m in setOf("anima", "krea", "moss", "klein", "klein9", "sdxl", "zimage")) { val was = Advanced.kind; Advanced.kind = m
-        try { o.optString("sampler").takeIf { it.isNotEmpty() }?.let { Advanced.sampler = it }; o.optString("scheduler").takeIf { it.isNotEmpty() }?.let { Advanced.scheduler = it }
+        val turboName = if (m == "moss") o.optString("turbo") else ""
+        try { turboName.ifEmpty { o.optString("sampler") }.takeIf { it.isNotEmpty() }?.let { Advanced.sampler = it }; o.optString("scheduler").takeIf { it.isNotEmpty() }?.let { Advanced.scheduler = it }
               if (o.has("cfg")) Advanced.cfg = o.optDouble("cfg").toFloat(); if (o.has("shift")) Advanced.shift = o.optDouble("shift").toFloat()
               if (o.has("negative")) Advanced.negative = o.optString("negative") } finally { Advanced.kind = was } }
     if (o.has("seed")) { pendingSeed = o.optLong("seed"); got.add("seed ${o.optLong("seed")}") }

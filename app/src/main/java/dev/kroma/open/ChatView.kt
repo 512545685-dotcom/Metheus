@@ -364,7 +364,20 @@ internal fun MainActivity.chatDialog() {
             h.postDelayed(::poll, 250)
         }
         genBtn.setTextSize(13f); genBtn.minHeight = px(36); genBtn.minimumHeight = px(36)
-        card.addView(genBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(36)).apply { topMargin = px(6) })
+        val pushBtn = button("推到生图框") {
+            act.trSetText(prompt)
+            dlg.dismiss()
+            act.promptEtRef?.let { act.jumpTo(it) }
+            Toast.makeText(act, "已填入生图提示词", Toast.LENGTH_SHORT).show()
+        }.apply {
+            setTextSize(13f); minHeight = px(36); minimumHeight = px(36)
+        }
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(genBtn, LinearLayout.LayoutParams(0, px(36), 1f).apply { marginEnd = px(6) })
+            addView(pushBtn, LinearLayout.LayoutParams(0, px(36), 1f))
+        }
+        card.addView(btnRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(36)).apply { topMargin = px(6) })
         card.addView(pb, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = px(4) })
         card.addView(status)
         card.addView(img, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = px(6) })

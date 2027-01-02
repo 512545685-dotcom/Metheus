@@ -202,6 +202,7 @@ internal fun MainActivity.generate(jobs: List<Job>) {
                 val tRun = System.currentTimeMillis(); lastTRun = tRun; if (jobs[k].model != "yue") GenStats.start(this@generate)
                 // 这一张自己的采样器/调度器（接口请求带的）：只对这张生效，出图后清掉
                 Advanced.runSampler = jobs[k].sampler; Advanced.runScheduler = jobs[k].scheduler
+                Advanced.runNegative = jobs[k].negative; Advanced.runCfg = jobs[k].cfg
                 val mage = mageEdits(jobs[k].model) && imgRefs().isNotEmpty()   // Mage-Flow：编辑指令模式
                 Logs.add("gen ${jobs[k].model} ${w}x$h steps $steps seed $seed (${k + 1}/$count) · weights ${weightFmt(jobs[k].model)} · encoder ${encFmt(jobs[k].model)}" +
                     (Advanced.custom(jobs[k].model).takeIf { Custom.isFineTune(root, jobs[k].model) }?.let { " · fine-tune $it" } ?: "")); stepNow = -1; stepsNow = steps; runLoras = jobs[k].loras
@@ -213,7 +214,9 @@ internal fun MainActivity.generate(jobs: List<Job>) {
                 if (jobs[k].model == "klein" || jobs[k].model == "klein9") { if (makeKlein(root, qtok, prompt, steps, seed, w, h, k, count, tRun, jobs[k].loras, jobs[k].model)) made++; continue }
                 if (jobs[k].model == "zimage") { if (makeZImage(root, qtok, prompt, steps, seed, w, h, k, count, tRun, jobs[k].loras)) made++; continue }
                 if (jobs[k].model == "sdxl") { if (makeSdxl(root, prompt, steps, seed, w, h, k, count, tRun, jobs[k].loras)) made++; continue }
-                if (jobs[k].model == "moss") { val sc = loraAutoScan("moss", prompt)
+                if (jobs[k].model == "moss") {
+                    // 请求显式给了 LoRA（8081 loras / ComfyUI 工作流的 LoraLoader）→ 用请求的；否则照常按激活词自动挂/卸
+                    val sc = if (jobs[k].explicitLoras) jobs[k].loras else loraAutoScan("moss", prompt)
                     if (sc != jobs[k].loras) { Logs.add("lora auto: " + sc.joinToString(", ") { "${it.first} ${it.second}" }); runLoras = sc }   // 预览信息与实际一致
                     if (makeMoss(root, prompt, steps, seed, w, h, k, count, tRun, sc)) made++; continue }
                 val anima = jobs[k].model == "anima"
@@ -282,15 +285,16 @@ internal fun MainActivity.generate(jobs: List<Job>) {
                 val from = if (init == null || (imgFit() && mask != null)) 0 else Math.round(steps * (100 - dn) / 100f).coerceIn(0, steps - 1)
                 if (init != null) Logs.add("img2img: change $dn%, from step ${from + 1}/$steps" + (if (mask != null) ", mask ${"%.0f".format(mask.average() * 100)}%" else "") + if (imgFit()) ", fit" else "")
                 run0 = from
+                ApiServer.notePhase("sampling")
                 val x = if (anima) ag!!.generate(prompt, qtok, steps, seed, preview, onUnit, Advanced.tuning("anima"), init, from, mask) { _, _ -> }
                         else kg!!.generate(prompt, qtok, steps, seed, preview, onUnit, init, from, mask,
-                            Advanced.tuning("krea").takeIf { Advanced.on || Advanced.runSampler != null || Advanced.runScheduler != null }) { _, _ -> }
+                            Advanced.tuning("krea").takeIf { Advanced.on || Advanced.runSampler != null || Advanced.runScheduler != null || Advanced.runCfg != null || Advanced.runNegative != null }) { _, _ -> }
                 if (scout?.cut == true) continue           // only its composition was asked for
                 val doneSteps = ag?.doneSteps ?: kg!!.doneSteps
                 // a stopped run keeps the denoised estimate once it is past half way; earlier it is still a blur
                 val xs = if (!stopRequested) x else (ag?.lastX0 ?: kg?.lastX0)?.takeIf { doneSteps * 2 >= steps }
                 if (xs == null) { status(tr(R.string.stopped_nothing_saved_under_half)); break }
-                status(tr(R.string.decoding)); graphView?.let { it.active = "vae"; it.progress = -1f }
+                status(tr(R.string.decoding)); ApiServer.notePhase("decoding"); graphView?.let { it.active = "vae"; it.progress = -1f }
                 val bmp = KreaGen.decode(root, xs, h / 8, w / 8)
                 run {
                     val bw = bmp.width; val bh = bmp.height; val step = maxOf(1, minOf(bw, bh) / 64)
@@ -329,7 +333,7 @@ internal fun MainActivity.generate(jobs: List<Job>) {
             status(tr(R.string.error) + (e.message ?: e.javaClass.simpleName) + tr(R.string.nsettings_send_the_log))
         } finally {
             agKept?.close(); Engine.dropBaked(); Engine.vdecDrop(); Logs.diagEnd(); GenStats.stop(); runPromptRaw = null; runLoras = null
-            Advanced.runSampler = null; Advanced.runScheduler = null
+            Advanced.runSampler = null; Advanced.runScheduler = null; Advanced.runNegative = null; Advanced.runCfg = null
             // a picture asked for over the local API: answered (the picture, or why there is none: stopped, filtered, an error)
             ApiServer.finish(made > 0, null)   // mod: 接口任务在这里收尾
             GenService.stop(this, if (made > 0) tr(if (prefs.getBoolean("auto_save", false)) R.string.picture_s_saved else R.string.picture_s_ready, made) else null)
@@ -369,6 +373,7 @@ internal fun MainActivity.makeKlein(root: File, qtok: QwenTok, prompt: String, s
         if (mine.isNotEmpty()) { g.loraSet = LoraSet.write(File(b, ".set.txt"), mine); Logs.add("lora " + mine.joinToString(", ") { "${it.first.name} ${(it.second * 100).toInt()}" }) }
         val t0 = System.currentTimeMillis()
         Logs.add("  klein: $tune")
+        ApiServer.notePhase("encoding")
         val ids = KleinGen.promptIds(qtok, prompt); val ctx = g.context(File(b, "kte"), ids)
         val negIds = if (tune.usesCfg) KleinGen.promptIds(qtok, tune.negative) else null; val negCtx = negIds?.let { g.context(File(b, "kte"), it) }
         Logs.add("  text ${ids.size} tokens · ${(System.currentTimeMillis() - t0) / 1000.0}s · " + ctx.let { c -> var bad = 0; var mx = 0f; for (v in c) { if (!v.isFinite()) bad++ else if (kotlin.math.abs(v) > mx) mx = kotlin.math.abs(v) }; "ctx max|x| %.2f · NaN/inf $bad of ${c.size}".format(mx) })
@@ -395,7 +400,7 @@ internal fun MainActivity.makeKlein(root: File, qtok: QwenTok, prompt: String, s
         }
     }
     if (stopRequested) { status(tr(R.string.stopped)); return false }
-    status(tr(R.string.decoding))
+    status(tr(R.string.decoding)); ApiServer.notePhase("decoding")
     val tVae = System.currentTimeMillis()
     val (bmp0, ownVae) = decodeFlux2(root, x0, gh, gw, vae).also { Logs.add("  vae ${System.currentTimeMillis() - tVae}ms") }
     // editing with one reference and "changed part only": the reference's own pixels wherever the edit left it about the same
@@ -436,13 +441,14 @@ internal fun MainActivity.makeZImage(root: File, qtok: QwenTok, prompt: String, 
         Logs.add("  text ${ids.size} tokens · ${(System.currentTimeMillis() - t0) / 1000.0}s · " + hid.let { c -> var bad = 0; var mx = 0f; for (v in c) { if (!v.isFinite()) bad++ else if (kotlin.math.abs(v) > mx) mx = kotlin.math.abs(v) }; "max|x| %.2f · NaN/inf $bad of ${c.size}".format(mx) })
         val preview = { x: FloatArray -> runCatching { ZImageGen.preview(x, w, h) }.getOrNull()?.let { p -> showPreview(p) }; Unit }
         // the extended settings: a sampler, a schedule, shift and CFG (with the negative) of the user's; off, the release's own sigmas
-        val sig = if (!Advanced.on) ZImageGen.sigmas(steps) else Sched.forSampler(tune.sampler, steps, tune.shift, tune.scheduler)
+        val runSched = Advanced.on || Advanced.runSampler != null || Advanced.runScheduler != null
+        val sig = if (!runSched) ZImageGen.sigmas(steps) else Sched.forSampler(tune.sampler, steps, tune.shift, tune.scheduler)
         val n = sig.size - 1
         val negIds = if (tune.usesCfg) ZImageGen.promptIds(qtok, tune.negative) else null
         val negHid = negIds?.let { g.encode(File(b, "kte"), it) }
         if (Advanced.on) Logs.add("  $tune")
         val nb = 32; val total = n * nb
-        g.generate(hid, ids.size, seed, sig, tune.sampler, tune.cfg.toFloat(), if (Advanced.on) tune.shift else ZImageGen.SHIFT, negHid, negIds?.size ?: 0, { stopRequested }, preview) { i, u ->
+        g.generate(hid, ids.size, seed, sig, tune.sampler, tune.cfg.toFloat(), if (runSched) tune.shift else ZImageGen.SHIFT, negHid, negIds?.size ?: 0, { stopRequested }, preview) { i, u ->
             stepNow = i; stepsNow = n
             val done = i * nb + u
             if (d1 < 0 || done < d1) { t1 = System.currentTimeMillis(); d1 = done; runOnUiThread { bar.isIndeterminate = false; bar.max = total * 100 } }   // the first report seen, not done == 1: grouped reports or an img2img skip it (t1 stayed 0: millions of minutes)
@@ -455,7 +461,7 @@ internal fun MainActivity.makeZImage(root: File, qtok: QwenTok, prompt: String, 
         }
     }
     if (stopRequested) { status(tr(R.string.stopped)); return false }
-    status(tr(R.string.decoding))
+    status(tr(R.string.decoding)); ApiServer.notePhase("decoding")
     val tVae = System.currentTimeMillis()
     val bmp = ZImageGen.decode(x0, File(b, "vae"), w, h).also { Logs.add("  vae ${System.currentTimeMillis() - tVae}ms") }
     val meta = org.json.JSONObject().apply {
@@ -527,7 +533,7 @@ internal fun MainActivity.makeSdxl(root: File, prompt: String, steps0: Int, seed
     }
     val z = g.generate(ctx, y, h, seed, steps, cfg, w, onUnit) { _, _ -> stopRequested }
     if (z == null || stopRequested) { status(tr(R.string.stopped)); return false }
-    status(tr(R.string.decoding))
+    status(tr(R.string.decoding)); ApiServer.notePhase("decoding")
     val tVae = System.currentTimeMillis()
     val bmp = g.decode(z, h, w).also { Logs.add("  vae ${System.currentTimeMillis() - tVae}ms") }
     val meta = org.json.JSONObject().apply {
@@ -556,7 +562,8 @@ internal fun MainActivity.makeMoss(root: File, prompt: String, steps0: Int, seed
     // HaDeS-MOSS-Turbo (the default) or, chosen in extended mode, any shared sampler on the model as released
     // the mode off and the built-in model drawing: its turbo, whatever fine-tune is chosen for the mode (its settings are not this model's)
     val ft = Custom.isFineTune(root, "moss"); val steps = steps0
-    val tune0 = if (!Advanced.on && !ft) Advanced.MOSS_TURBO.let { Advanced.Tuning(it.sampler, it.scheduler, it.shift.toDouble(), it.cfg.toDouble(), "") } else Advanced.tuning("moss")
+    val apiTune = Advanced.runSampler != null || Advanced.runScheduler != null || Advanced.runCfg != null || Advanced.runNegative != null
+    val tune0 = if (!Advanced.on && !ft && !apiTune) Advanced.MOSS_TURBO.let { Advanced.Tuning(it.sampler, it.scheduler, it.shift.toDouble(), it.cfg.toDouble(), "") } else Advanced.tuning("moss")
     // a fine-tune with a speed-up merged in: the turbo's settings, never its LoRA (a preset or the graph may still ask for it)
     val merged = ft && Custom.merged(root, Advanced.custom("moss"))
     // HaDeS-MOSS-Turbo: its LoRA (moss_bundle/turbo8 or turbo4) and its fixed settings, euler / simple / shift 5 / CFG 1 (no negative)
@@ -588,7 +595,9 @@ internal fun MainActivity.makeMoss(root: File, prompt: String, steps0: Int, seed
         val tok = File(b, "tok"); val qte = File(b, "qte")
         // 编码进度上屏：层 d/32 + 已用秒（之前只显示"准备中"像卡死）
         val teT0 = System.currentTimeMillis()
-        fun teStatus(d: Int, n: Int) { runOnUiThread { if (!stopRequested) status(tr(R.string.encoding_prompt, d, n, (System.currentTimeMillis() - teT0) / 1000)) } }
+        fun teStatus(d: Int, n: Int) { runOnUiThread { if (!stopRequested) status(tr(R.string.encoding_prompt, d, n, (System.currentTimeMillis() - teT0) / 1000)) }
+            ApiServer.notePhase("encoding", "$d/$n") }
+        ApiServer.notePhase("encoding")   // 显式起点：编码阶段立即标记（回调可能一闪而过，轮询 500ms 才看一眼）
         val pids = MossText.ids(tok, prompt); val (hid, t) = MossText.hidden(qte, pids, { Logs.add(it) }) { d, n -> teStatus(d, n) }
         val nids = if (tune.usesCfg) MossText.ids(tok, tune.negative) else IntArray(0)
         val neg = if (tune.usesCfg) MossText.hidden(qte, nids, { Logs.add(it) }) { d, n -> teStatus(d, n) } else null
@@ -607,6 +616,7 @@ internal fun MainActivity.makeMoss(root: File, prompt: String, steps0: Int, seed
         val from = if (ready == null || imgFit() && mask != null) 0 else Math.round(steps * (100 - dn) / 100f).coerceIn(0, steps - 1)
         started = ready != null
         if (ready != null) Logs.add("img2img: change $dn%, from step ${from + 1}/$steps" + (if (mask != null) ", mask ${"%.0f".format(mask.average() * 100)}%" else "") + if (imgFit()) ", fit" else "")
+        ApiServer.notePhase("sampling")
         g.generateFlow(hid, t, neg?.first, neg?.second ?: 0, gh, gw, seed, Sched.forSampler(tune.sampler, steps, tune.shift, tune.scheduler), tune.sampler,
             tune.cfg.toFloat(), { stopRequested }, preview, ready?.latent, from, mask, onStep,
             refineKey = pids.joinToString(","), negRefineKey = if (tune.usesCfg) nids.joinToString(",") else null)
@@ -616,6 +626,7 @@ internal fun MainActivity.makeMoss(root: File, prompt: String, steps0: Int, seed
     if (stopRequested) { status(tr(R.string.stopped)); return false }
     status(tr(R.string.decoding))
     val tVae = System.currentTimeMillis()
+    ApiServer.notePhase("decoding")
     val bmp = MossGen.decode(x0, gh, gw, File(b, "vae")).also { Logs.add("  vae ${System.currentTimeMillis() - tVae}ms"); GenStats.stage("vae", System.currentTimeMillis() - tVae) }
     val meta = org.json.JSONObject().apply {
         put("model", modelName(chip!!, "moss", weightFmt("moss"))); put("model_id", "moss"); put("app", "云山谣"); put("ai_generated", true)

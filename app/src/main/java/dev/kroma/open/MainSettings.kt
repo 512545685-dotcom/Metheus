@@ -320,6 +320,33 @@ internal fun MainActivity.settings() {
         want
     }
     val lanRow = column(note(tr(R.string.api_lan_hint)), lanSw.view).apply { setPadding(0, px(8), 0, 0) }
+    // 端口只收提示词：拆成正面/负面两个开关；负面不能单独打开（正面关时禁用，关正面连带关负面）
+    fun posOn(): Boolean = if (prefs.contains("api_prompt_pos_only")) prefs.getBoolean("api_prompt_pos_only", false) else prefs.getBoolean("api_prompt_only", false)
+    fun negOn(): Boolean = posOn() && (if (prefs.contains("api_prompt_pos_only")) prefs.getBoolean("api_prompt_neg_only", false) else prefs.getBoolean("api_prompt_only", false))
+    fun savePromptMode(pos: Boolean, neg: Boolean) {
+        prefs.edit().putBoolean("api_prompt_pos_only", pos).putBoolean("api_prompt_neg_only", pos && neg).remove("api_prompt_only").apply()
+    }
+    var negSwRef: Toggle? = null
+    val negSw = toggle(tr(R.string.api_prompt_neg_only), negOn()) { want ->
+        val p = posOn()
+        val on = p && want          // 只接收负面提示词不能单独打开
+        savePromptMode(p, on)
+        status(if (on) tr(R.string.api_prompt_neg_on) else tr(R.string.api_prompt_neg_off))
+        on
+    }
+    negSwRef = negSw
+    val posSw = toggle(tr(R.string.api_prompt_pos_only), posOn()) { want ->
+        val n = want && negOn()
+        savePromptMode(want, n)
+        negSwRef?.set(n)
+        negSwRef?.view?.isEnabled = want
+        negSwRef?.view?.alpha = if (want) 1f else 0.45f
+        status(if (want) tr(R.string.api_prompt_pos_on) else tr(R.string.api_prompt_pos_off))
+        want
+    }
+    if (!posOn()) { negSw.view.isEnabled = false; negSw.view.alpha = 0.45f }
+    val promptPosRow = column(note(tr(R.string.api_prompt_pos_only_hint)), posSw.view).apply { setPadding(0, px(8), 0, 0) }
+    val promptNegRow = column(note(tr(R.string.api_prompt_neg_only_hint)), negSw.view).apply { setPadding(0, px(8), 0, 0) }
     // 1x1 overlay: keeps the process from being frozen in the background (the local API and a running generation)
     val overlay = toggle(tr(R.string.api_overlay), prefs.getBoolean("api_overlay", false)) { want ->
         prefs.edit().putBoolean("api_overlay", want).apply()
@@ -412,6 +439,8 @@ internal fun MainActivity.settings() {
         button(tr(R.string.api_port)) { apiPortDialog() },
         note(tr(R.string.api_port_hint)),
         lanRow,
+        promptPosRow,
+        promptNegRow,
         overlay.view,
         button(tr(R.string.send_the_log)) { bugReport() }).toTypedArray())
     // the app's version small and grey beside the title, to quote in a report (on the same baseline as "Settings")

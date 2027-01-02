@@ -1,8 +1,55 @@
 # Changes in this fork
 
+## 0.13.2-hex.51
+
+- 提示词模板的「头部/尾部固定注入」新增**独立开关**（默认开）：关掉后头/尾固定注入停用，常规关键词展开不受影响。
+- 固定注入保存方式改为**输入即存**：停止输入 600ms 自动落盘；非法关键词（总关键词/未知词/对应文本为空）弹窗报错并把输入回退到上次保存值；删除原「保存固定注入」按钮。
+
+## 0.13.2-hex.50（提示词模板固定注入 + 端口只收正/负提示词分开关）
+
+- **提示词模板的头部/尾部固定注入**：在模板管理弹窗的关键词注入开关下面新增「头部固定注入」「尾部固定注入」两块，写模板的注入关键词（中/英文逗号分隔；头部关键词、尾部关键词都能写）；生图时其对应模板文本分别固定拼到正向提示词的头/尾部，无论提示词里有没有这些关键词、本地生成与端口调用（/generate、ComfyUI /prompt）都生效。受关键词注入总开关控制；总注入关键词、未知关键词、对应文本为空的保存时直接报错。防重：提示词里已含该段文本不再拼、不同关键词解析出同一段文本只拼一次、同关键词同时写头尾只拼一次（头优先）。
+- **端口只收提示词拆成两个开关**：「只接收正面提示词」「只接收负面提示词」；只接收负面不能单独打开（正面关时负面禁用，关正面连带关负面）；正开负关＝只取正面、其余用 App，正开负开＝正负都取（等同旧只收提示词）；旧的 `api_prompt_only=true` 迁移为两个都开。
+- 文档同步更新。
+
+## 0.13.2-hex.49（适配 LittleWhiteBox + 只收提示词模式对 ComfyUI 插件生效 + MOSS 显式 LoRA）
+
+- **LittleWhiteBox（小白X）兼容**：它的 `/system_stats`、`/object_info`（`CheckpointLoaderSimple.ckpt_name` 模型列表、`KSampler` 采样器/调度器）、`POST /prompt`、`GET /history`（全量查询）、`/view` 都已在 8081 上就绪；输出节点除 `SaveImage` 外也接受 `PreviewImage`（小白X 默认工作流用它）。连接超时是客户端设置问题（地址用了 `https://`，8081 是明文 HTTP；超时填了 100ms，小于它自己的下限 10000ms）。
+- **只收提示词模式提前到提取正/负文本后立即生效**：ComfyUI `/prompt`（栢宝绘、小白X 等）在 `api_prompt_only` 打开时不再校验模型链/尺寸/denoise/batch 等参数，只取两段文本；模型、步数、尺寸、种子、LoRA、采样器、CFG 全部按 App 内设置。文本仍走关键词提示词模板展开与「按提示词里的比例」识别。
+- **MOSS 的显式 LoRA 生效**：`Job.explicitLoras` 标记请求给的 LoRA（8081 `loras` 或 ComfyUI 工作流的 `LoraLoader`/`LoraLoaderModelOnly`）；MOSS 生图时显式列表优先（此前被激活词自动扫描覆盖），没显式时仍按提示词激活词自动挂/卸。
+- ComfyUI 工作流里的 LoRA 名字若一个都匹配不到 App 该模型的 LoRA 目录，回落到 App 当前挂载。
+
+## 0.13.2-hex.48（适配 ST-BaiBai-Image 柏宝绘：模型列表 + 简易工作流）
+
+- **`/object_info` 补齐 BaiBai 配置页需要的节点清单**：`CheckpointLoaderSimple.ckpt_name`、`UNETLoader.unet_name`、`UnetLoaderGGUF.unet_name`、`VAELoader.vae_name`、`CLIPLoader.clip_name`、`DualCLIPLoader.clip_name1/2`、`LoraLoader.lora_name`、`KSampler.sampler_name/scheduler`（还有 `EmptySD3LatentImage`/`EmptyFlux2LatentImage`/`FluxGuidance`/`ModelSamplingAuraFlow` 等节点描述）。
+  - 真实可列的：本机可画图模型（checkpoints / unets，走 `graphModels()`）、已装 LoRA、采样器/调度器（补了 `er_sde`）。
+  - App 没有文件级 VAE/文本编码器的：给非空占位名（`flux2-vae_small.safetensors`、`qwen_3.5_vl.safetensors` 等），表单校验能过；解析工作流时忽略这些文件名（用 App 内置）。GGUF 列表给 `<模型>.gguf` 占位（关键字映射回同模型）。
+- **简易工作流解析扩到 BaiBai 四个模板**：模型链支持 `UNETLoader` / `UnetLoaderGGUF` / `ModelSamplingAuraFlow` / `LoraLoader` / `LoraLoaderModelOnly`；正向经 `FluxGuidance` 包装；latent 支持 `EmptyLatentImage` / `EmptySD3LatentImage` / `EmptyFlux2LatentImage`。工作流里的 LoRA 名字命中 App 该模型 LoRA 目录就挂上（strength_model×100），否则忽略。
+- **ComfyUI 队列/取消补齐**：`POST /queue {"delete":[…]}` 摘除排队任务；`POST /interrupt {"prompt_id":…}` 只在 id 匹配当前任务时中断（不带 prompt_id 仍是停当前 + 清空排队）。
+- 采样器映射补 `er_sde`。
+
+## 0.13.2-hex.47（只收提示词模式 + ComfyUI 简单工作流兼容）
+
+- **只收提示词模式**（设置 → 接口区「端口只接收提示词」，pref `api_prompt_only`，默认关）：打开后 `/generate` 与 ComfyUI `/prompt` 都只读取正/负提示词（`prompt` 与 `negative_prompt`/`negative`；负向词为空时用 App 自己的），模型/步数/尺寸/种子/LoRA/采样器/CFG 全部按 App 内当前设置；`format`（返回编码）例外，仍生效。关闭 = 原极简模式（给了就用、没给用 App）。
+- **负向词与 CFG 接入**：`/generate` 新增 `negative_prompt`（别名 `negative`）与 `cfg` 字段，只对本次生效（此前脚本发的这两项被忽略）；Job 增加 `negative`/`cfg`，Advanced 增加 `runNegative`/`runCfg` 单张覆盖。
+- **ComfyUI 简单工作流兼容（同一端口，跟随设置里的端口）**：`POST /prompt`、`GET /history/{id}`、`GET /history`、`GET /view`、`POST /interrupt`、`GET /queue`、`GET /system_stats`、`GET /object_info`。只解析 API-format txt2img 简单图（CheckpointLoaderSimple → CLIPTextEncode×2 → EmptyLatentImage → KSampler → VAEDecode → SaveImage），其它节点回 ComfyUI 风格 `node_errors`（400）。异步 FIFO 队列（上限 32，与 /generate 共用单任务锁），完成后 `/history` 给出 outputs（filename 供 `/view` 取 PNG）。ckpt_name 关键词映射模型、认不出用当前模型；sampler/scheduler 不认识的回退 App 配置；denoise 只接受 1.0；batch_size 只接受 1。
+- 文档：`docs/API.md` 与 `API-端口使用说明.md` 新增「只收提示词模式」「ComfyUI 简单工作流兼容」两节并补齐 `negative_prompt`/`cfg` 字段。
+
+## 0.13.2-hex.46-tst（bug 修复）
+
+- 8081 阶段细节：phase 或 detail 变化都推 phase 事件，progress 事件带 `detail`/`total_steps`——编码逐层（d/n）进度恢复；MOSS 的 refiner 内部网络归入 encoding 阶段，精修完成立刻切 sampling（此前整个采样期 phase 停在 refiner，浮窗显示「提示词精修中」）。
+- 配套酒馆脚本 v8.0 fix2：浮窗只显示三档（编码 d/n、采样 步 x/总、解码/放大）；按 `activeTaskHash` 更新对应楼层浮窗，手动测试不串楼层。
+
 ## 0.13.2-hex.44-tst（bug 修复）
 
 - **激活词支持提示词权重**：提示词里触发词后带 `:0.8` / `：1`（中英文冒号均可）时，自动挂载/已挂载的该 LoRA 用提示词权重；不带时用已调整好的（或记忆的）强度。权重限 0.1～5，越界忽略用记忆值。已挂载的自动 LoRA 提示词改权重也会即时生效（下一张图）。
+
+## 0.13.2-hex.45（8081 阶段进度 + 脚本 v8.0）
+
+- **8081 阶段总线**：SSE 新增 `phase` 事件与 progress 事件里的 `phase` 字段——queued/encoding(d/n)/refiner/modulations/sampling/decoding/saving 全链路阶段可见（此前只有 DiT 步数）
+- **轮询间隔 200ms → 500ms**，阶段变化才推 phase 事件（不刷屏）
+- 挂点（显式起点+回调双保险）：编码起点与逐层（teStatus d/n）、MOSS refiner、Anima Adaln 调制、MOSS/Klein/Anima/krea 的 sampling 起点（generateFlow/generate 调用前）、各模型 VAE 解码、History.save 前；progress 事件也带 phase 字段（脚本双通道取阶段）
+- 脚本 v8.0 修订：主页头部标题改 v8.0；端口地址项挪到「图廊画册管理 → ⚙️ 系统维护与设置」
+- 配套**酒馆助手脚本 v8.0**：浮窗文案按阶段实时显示（已入队，排队中…/编码 3/32…/图片生成中…/解码中…）；**端口调用地址可配置**——入口在「图廊画册管理 → ⚙️ 系统维护与设置」（默认 127.0.0.1:8081，输入即存，事件委托全局生效）
 
 ## 0.13.2-hex.44（追加上游 0.13.2，选择性同步）
 

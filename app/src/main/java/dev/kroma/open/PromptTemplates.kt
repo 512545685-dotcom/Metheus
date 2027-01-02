@@ -3,6 +3,7 @@ package dev.kroma.open
 import android.app.AlertDialog
 import android.graphics.Typeface
 import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -42,11 +43,12 @@ internal class PromptTpl(
     var updatedAt: Long = createdAt,
 )
 
-internal class PromptTplState(val templates: MutableList<PromptTpl>, var selected: String)
+internal class PromptTplState(val templates: MutableList<PromptTpl>, var selected: String, var fixedHead: String = "", var fixedTail: String = "")
 
 private const val PT_KEY = "prompt_tpl_"
 private const val PT_INJ_KEY = "prompt_inj_"
 private const val PT_ON_KEY = "prompt_tpl_on"
+private const val PT_FIXED_KEY = "prompt_tpl_fixed"
 
 internal fun MainActivity.ptplState(series: String): PromptTplState {
     val o = runCatching { org.json.JSONObject(prefs.getString(PT_KEY + series, "{}") ?: "{}") }.getOrNull() ?: org.json.JSONObject()
@@ -57,7 +59,7 @@ internal fun MainActivity.ptplState(series: String): PromptTplState {
             t.optString("headerPrompt"), t.optString("headerKeyword"), t.optString("footerPrompt"), t.optString("footerKeyword"),
             t.optString("globalKeyword"), t.optLong("createdAt", 0), t.optLong("updatedAt", 0))
     }.toMutableList()
-    return PromptTplState(list, o.optString("selected", ""))
+    return PromptTplState(list, o.optString("selected", ""), o.optString("fixedHead", ""), o.optString("fixedTail", ""))
 }
 
 internal fun MainActivity.ptplWrite(series: String, st: PromptTplState) {
@@ -69,12 +71,16 @@ internal fun MainActivity.ptplWrite(series: String, st: PromptTplState) {
         .put("globalKeyword", t.globalKw)
         .put("createdAt", t.createdAt).put("updatedAt", t.updatedAt))
     val o = org.json.JSONObject().put("selected", st.selected).put("templates", a)
+        .put("fixedHead", st.fixedHead).put("fixedTail", st.fixedTail)
     prefs.edit().putString(PT_KEY + series, o.toString()).apply()
 }
 
 internal fun MainActivity.ptplList(series: String): MutableList<PromptTpl> = ptplState(series).templates
 internal fun MainActivity.ptplSelected(series: String): String = ptplState(series).selected
 internal fun MainActivity.ptplEnabled(): Boolean = prefs.getBoolean(PT_ON_KEY, true)
+
+/** 固定注入独立开关（默认开；关掉后头/尾固定注入停用，常规关键词展开不受影响） */
+internal fun MainActivity.ptplFixedEnabled(): Boolean = prefs.getBoolean(PT_FIXED_KEY, true)
 
 internal fun MainActivity.ptplSetSelected(series: String, id: String) {
     val st = ptplState(series); st.selected = id; ptplWrite(series, st)
@@ -109,19 +115,76 @@ private fun tidyPrompt(s: String): String {
     return out
 }
 
+/** 固定注入块里的关键词（中/英文逗号分隔）：去空、去重、保序 */
+private fun fixedTokens(s: String): List<String> {
+    val out = LinkedHashSet<String>()
+    for (part in s.split(',', '，')) { val v = part.trim(); if (v.isNotEmpty()) out.add(v) }
+    return out.toList()
+}
+
+/** 头部/尾部固定注入的关键词检查：只接受当前系列模板的头部/尾部关键词（总注入关键词、未知词、空文本都报错） */
+internal fun MainActivity.ptplFixedError(series: String, head: String, tail: String): String? {
+    val st = ptplState(series)
+    for ((which, raw) in listOf(tr(R.string.ptpl_fixed_head) to head, tr(R.string.ptpl_fixed_tail) to tail)) {
+        for (kw in fixedTokens(raw)) {
+            if (st.templates.any { it.globalKw.trim() == kw }) return tr(R.string.ptpl_fixed_global, which, kw)
+            val text = st.templates.firstOrNull { it.headerKw.trim() == kw }?.header?.trim()?.takeIf { it.isNotEmpty() }
+                ?: st.templates.firstOrNull { it.footerKw.trim() == kw }?.footer?.trim()?.takeIf { it.isNotEmpty() }
+            val known = st.templates.any { it.headerKw.trim() == kw || it.footerKw.trim() == kw }
+            if (!known) return tr(R.string.ptpl_fixed_unknown, which, kw)
+            if (text == null) return tr(R.string.ptpl_fixed_empty, which, kw)
+        }
+    }
+    return null
+}
+
 /**
  * The prompt to send for [model]: every keyword of every saved template of that model series is replaced by its
  * template's text (single pass, longest keyword first, replacements are never scanned again). The caller's text is
  * left untouched; the switch in the template page turns the expansion off for every entry point.
+ *
+ * 固定注入：头部/尾部固定注入块里的关键词（只认头部/尾部关键词）各自解析成模板文本，无论提示词里有没有这些关键词，
+ * 都按块拼到头部/尾部；提示词里已经包含的文本不再重复拼（防重）。空提示词仍按原规则不注入。
  */
 internal fun MainActivity.expandPromptFor(model: String, raw: String): String {
     if (!ptplEnabled() || raw.isEmpty()) return raw
+    val series = loraSeries(model)
+    val st = ptplState(series)
     val map = LinkedHashMap<String, String>()
-    for (t in ptplList(loraSeries(model))) for ((k, v) in t.kwPairs()) if (k !in map) map[k] = v
-    if (map.isEmpty()) return raw
-    val keys = map.keys.sortedByDescending { it.length }
-    val re = Regex(keys.joinToString("|") { Regex.escape(it) })
-    return tidyPrompt(re.replace(raw) { m -> map[m.value] ?: m.value })
+    for (t in st.templates) for ((k, v) in t.kwPairs()) if (k !in map) map[k] = v
+    var s = raw
+    if (map.isNotEmpty()) {
+        val keys = map.keys.sortedByDescending { it.length }
+        val re = Regex(keys.joinToString("|") { Regex.escape(it) })
+        s = tidyPrompt(re.replace(s) { m -> map[m.value] ?: m.value })
+    }
+    if (!ptplFixedEnabled() || (st.fixedHead.isBlank() && st.fixedTail.isBlank())) return s
+    fun fixedText(kw: String): String? {
+        for (t in st.templates) {
+            if (t.headerKw.trim() == kw) return t.header.trim().takeIf { it.isNotEmpty() }
+            if (t.footerKw.trim() == kw) return t.footer.trim().takeIf { it.isNotEmpty() }
+        }
+        return null
+    }
+    val added = ArrayList<String>()
+    val headParts = ArrayList<String>()
+    for (kw in fixedTokens(st.fixedHead)) {
+        val text = fixedText(kw) ?: continue
+        if (s.contains(text) || added.any { it.contains(text) || text.contains(it) }) continue
+        headParts.add(text)
+    }
+    if (headParts.isNotEmpty()) {
+        s = headParts.joinToString(", ") + (if (s.isBlank()) "" else ", " + s)
+        added.addAll(headParts)
+    }
+    val tailParts = ArrayList<String>()
+    for (kw in fixedTokens(st.fixedTail)) {
+        val text = fixedText(kw) ?: continue
+        if (s.contains(text) || added.any { it.contains(text) || text.contains(it) }) continue
+        tailParts.add(text)
+    }
+    if (tailParts.isNotEmpty()) s = (if (s.isBlank()) "" else s + ", ") + tailParts.joinToString(", ")
+    return s
 }
 
 /** the token limit of [model] at [w] x [h] (the same numbers the prompt counter on the main screen shows) */
@@ -291,6 +354,47 @@ internal fun MainActivity.promptTemplatesDialog(promptEt: EditText? = null, afte
         }
         ptplPut(list, sw.view, 0)
         ptplPut(list, note(tr(R.string.ptpl_switch_hint), 12f))
+        // 头部/尾部固定注入：独立开关 + 输入即存（非法关键词保存时弹窗报错并回退）
+        val fixedSw = toggle(tr(R.string.ptpl_fixed_switch), ptplFixedEnabled()) { want ->
+            prefs.edit().putBoolean(PT_FIXED_KEY, want).apply(); want
+        }
+        ptplPut(list, fixedSw.view)
+        ptplPut(list, note(tr(R.string.ptpl_fixed_switch_hint), 12f))
+        val fixedHeadEt = ptplField(tr(R.string.ptpl_fixed_head_hint), st.fixedHead, multi = true)
+        val fixedTailEt = ptplField(tr(R.string.ptpl_fixed_tail_hint), st.fixedTail, multi = true)
+        ptplPut(list, note(tr(R.string.ptpl_fixed_head), 12f))
+        ptplPut(list, fixedHeadEt)
+        ptplPut(list, note(tr(R.string.ptpl_fixed_tail), 12f))
+        ptplPut(list, fixedTailEt)
+        // 输入即保存：停顿 600ms 落盘；合法才写入，非法弹窗报错并把输入回退到上次保存值
+        var saveJob: Runnable? = null
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        fun saveFixed() {
+            val err = ptplFixedError(series, fixedHeadEt.text.toString(), fixedTailEt.text.toString())
+            if (err != null) {
+                val d = AlertDialog.Builder(this).setMessage(err).setPositiveButton("OK", null).show()
+                ptplStyle(d)
+                val st2 = ptplState(series)
+                if (fixedHeadEt.text.toString().trim() != st2.fixedHead) fixedHeadEt.setText(st2.fixedHead)
+                if (fixedTailEt.text.toString().trim() != st2.fixedTail) fixedTailEt.setText(st2.fixedTail)
+                return
+            }
+            val st2 = ptplState(series)
+            st2.fixedHead = fixedHeadEt.text.toString().trim(); st2.fixedTail = fixedTailEt.text.toString().trim()
+            ptplWrite(series, st2)
+        }
+        val watcher = object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(e: android.text.Editable?) {
+                saveJob?.let { handler.removeCallbacks(it) }
+                val r = Runnable { saveFixed() }; saveJob = r
+                handler.postDelayed(r, 600)
+            }
+        }
+        fixedHeadEt.addTextChangedListener(watcher)
+        fixedTailEt.addTextChangedListener(watcher)
+        ptplPut(list, note(tr(R.string.ptpl_fixed_hint), 12f))
         if (st.templates.isEmpty()) ptplPut(list, note(tr(R.string.ptpl_none)))
         for (t in st.templates) {
             val box = LinearLayout(this).apply {

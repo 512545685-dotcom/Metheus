@@ -564,7 +564,7 @@ internal fun MainActivity.extendedPanel(rebuild: () -> Unit): LinearLayout {
         Advanced.sampler = s
         if (s == "turbo4" || s == "turbo8") {
             val st = if (s == "turbo4") 4 else 8
-            prefs.edit().putInt("steps", st).apply()
+            syncStepsUi(st)
             Toast.makeText(this, "已切换为 $s，步数自动设为 $st", Toast.LENGTH_SHORT).show()
             route()
         }

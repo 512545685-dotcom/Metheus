@@ -77,6 +77,15 @@ open class MainActivity : Activity() {
     @Volatile internal var sizeUi = 0 to 0
 
     /** 第 9 项：每模型步数记忆键（微调再加 @名字） */
+    
+    internal fun syncStepsUi(st: Int) {
+        val m = loraModel.ifEmpty { prefs.getString("model", "") ?: "" }
+        prefs.edit().putInt("steps", st).putInt(stepsKey(m), st).apply()
+        stepsSbRef?.let { sb ->
+            sb.progress = (st - MIN_STEPS).coerceIn(0, sb.max)
+        }
+    }
+
     internal fun stepsKey(model: String): String {
         val k = Advanced.kindOf(model); val c = Advanced.custom(k)
         return if (c.isEmpty()) "steps_$k" else "steps_$k@$c"
@@ -439,6 +448,7 @@ open class MainActivity : Activity() {
     internal lateinit var memTv: TextView               // free memory, shown for the model whose speed depends on it
     internal var lastMeta: String? = null
     /** a seed for the seed box when the screen is next built (a picture's settings read back: MainSettings.applyPictureMeta) */
+    internal var stepsSbRef: android.widget.SeekBar? = null
     internal var pendingSeed: Long? = null
 
     internal lateinit var statusTv: TextView
@@ -785,7 +795,7 @@ open class MainActivity : Activity() {
         // the slider starts at MIN_STEPS (for 2- and 3-step distilled LoRAs); its top stays 16, SDXL 30, extended 50
         fun stepCap(id: String?) = (if (Advanced.on) 50 else if (id == "sdxl") 30 else 16) - MIN_STEPS
         val stepsTv = text("")
-        val stepsSb = SeekBar(this).apply { max = stepCap(prefs.getString("model", "")); progress = (prefs.getInt("steps", if (prefs.getString("model", "") in setOf("klein", "klein9")) 4 else 8) - MIN_STEPS).coerceIn(0, max)
+        val stepsSb = SeekBar(this).apply { stepsSbRef = this; max = stepCap(prefs.getString("model", "")); progress = (prefs.getInt("steps", if (prefs.getString("model", "") in setOf("klein", "klein9")) 4 else 8) - MIN_STEPS).coerceIn(0, max)
             progressTintList = android.content.res.ColorStateList.valueOf(ACCENT); thumbTintList = android.content.res.ColorStateList.valueOf(ACCENT) }
         fun steps() = stepsSb.progress + MIN_STEPS
         var warmHook: (() -> Unit)? = null     // Anima's modulations computed ahead (AnimaGen.warmMods): set below, once the model is known

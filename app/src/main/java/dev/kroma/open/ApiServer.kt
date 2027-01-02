@@ -583,7 +583,7 @@ object ApiServer {
         // 关键词自动展开与界面共用同一套函数（对当前模型系列的全部模板生效）；不设长度上限
         val expanded = act.expandPromptFor(model, rawPrompt)
         return MainActivity.Job(expanded, steps, seed, w, h, model, loras, raw = rawPrompt,
-            format = format, sampler = reqSampler, scheduler = reqSched, negative = neg, cfg = cfg, explicitLoras = reqLoras != null)
+            format = format, sampler = reqSampler, scheduler = reqSched, negative = neg, cfg = cfg, explicitLoras = req.has("loras") && !req.isNull("loras"))
     }
 
     private fun aspectSize(act: MainActivity, model: String, ar: String): Pair<Int, Int> {

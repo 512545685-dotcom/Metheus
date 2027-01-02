@@ -311,11 +311,22 @@ internal fun MainActivity.loraSheet(d: File, promptEt: EditText?, after: () -> U
     box.addView(note(tr(R.string.note)))
     val noteEt = field(EditText(this).apply { setText(o.optString("note")); minLines = 2; gravity = Gravity.TOP })
     box.addView(noteEt)
+    box.addView(note("加速 LoRA 步数（留空或 0 表示普通 LoRA，启用时自动改步数）"))
+    val accelEt = field(EditText(this).apply {
+        val v = o.optInt("accel_steps", 0)
+        setText(if (v > 0) v.toString() else "")
+        hint = "例如 4 或 8"
+        setSingleLine()
+        inputType = InputType.TYPE_CLASS_NUMBER
+    })
+    box.addView(accelEt)
     dlg = AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(box) })
         .setPositiveButton("OK") { _, _ ->
             val was = loraTrigger(d)
             loraInfoPut(d, "tag", tagEt.text.toString().trim()); loraInfoPut(d, "note", noteEt.text.toString().trim())
             loraInfoPut(d, "trig", trigEt.text.toString().trim()); loraInfoPut(d, "trig_auto", trigAuto.isChecked.toString())
+            val accelVal = accelEt.text.toString().trim().toIntOrNull() ?: 0
+            loraInfoPut(d, "accel_steps", if (accelVal > 0) accelVal.toString() else "")
             labelEt.text.toString().trim().let { lb -> loraInfoPut(d, "label", if (lb == loraTitle(d) && !loraInfo(d).has("label")) "" else lb) }
             // in use and its trigger changed: the prompt follows
             if (loraList(d.parentFile?.name ?: "krea").any { it.first == d.name } && was != loraTrigger(d)) {

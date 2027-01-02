@@ -472,28 +472,50 @@ internal fun MainActivity.presets(promptEt: EditText) {
     var dlg: AlertDialog? = null
     val box = column()
     fun LinearLayout.put(v: View) = addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = px(8) })
-    names.forEachIndexed { i, n -> box.put(button(n) {
-        val o = arr.getJSONObject(i); dlg?.dismiss()
-        val e = prefs.edit()
-        val pkey = promptKey(o.optString("model", prefs.getString("model", "") ?: ""))
-        if (o.has("prompt")) e.putString(pkey, o.optString("prompt")) else e.putString(pkey, promptEt.text.toString())
-        if (o.has("negative") && Advanced.on) Advanced.negative = o.optString("negative")
-        if (o.has("model")) {
-            val m = o.optString("model")
-            // the size sliders' saved size would win over the preset's ratio (curSize): cleared, so the ratio's own size is taken
-            e.putString("model", m).putInt("steps", o.optInt("steps", 8)).putString("ratio_name", o.optString("ratio", "2:3")).putInt("count", o.optInt("count", 1))
-                .remove("size_w").remove("size_h").remove("lock_r")
-            o.optJSONArray("loras")?.let { arr2 -> setLoraList(m, (0 until arr2.length()).map { i2 -> arr2.getJSONObject(i2).let { j2 -> j2.getString("name") to j2.optInt("pct", 100) } }) }
-                ?: o.optString("lora").takeIf { it.isNotEmpty() }?.let { setLoraList(m, listOf(it to o.optInt("lora_pct", 100))) }
-            if (Advanced.on && o.has("finetune")) Advanced.setCustom(m, o.optString("finetune"))
-            if (Advanced.on && m == "anima") o.optJSONObject("sampling")?.let { t ->
-                Advanced.sampler = t.optString("sampler", Advanced.sampler); Advanced.scheduler = t.optString("scheduler", Advanced.scheduler)
-                Advanced.cfg = t.optDouble("cfg", Advanced.cfg.toDouble()).toFloat(); Advanced.shift = t.optDouble("shift", Advanced.shift.toDouble()).toFloat() }
+    val refDir = java.io.File(filesDir, "preset_refs").apply { mkdirs() }
+    names.forEachIndexed { i, n ->
+        val itemObj = arr.getJSONObject(i)
+        val pid = itemObj.optString("id")
+        val refFile = if (pid.isNotEmpty()) java.io.File(refDir, "$pid.png") else null
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         }
-        e.apply(); Logs.add("preset applied"); route()
-    }.apply { setOnLongClickListener {
-        AlertDialog.Builder(this@presets).setTitle(tr(R.string.delete_from_this_phone, n)).setPositiveButton(tr(R.string.delete)) { _, _ ->
-            arr.remove(i); prefs.edit().putString(key, arr.toString()).apply(); dlg?.dismiss(); presets(promptEt) }.setNegativeButton(tr(R.string.cancel), null).show(); true } }) }
+        if (refFile != null && refFile.isFile) {
+            val thumb = android.widget.ImageView(this).apply {
+                scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                setImageBitmap(android.graphics.BitmapFactory.decodeFile(refFile.absolutePath))
+            }
+            row.addView(thumb, LinearLayout.LayoutParams(px(44), px(44)).apply { marginEnd = px(8) })
+        }
+        val btn = button(n) {
+            val o = arr.getJSONObject(i); dlg?.dismiss()
+            val e = prefs.edit()
+            val pkey = promptKey(o.optString("model", prefs.getString("model", "") ?: ""))
+            if (o.has("prompt")) e.putString(pkey, o.optString("prompt")) else e.putString(pkey, promptEt.text.toString())
+            if (o.has("negative") && Advanced.on) Advanced.negative = o.optString("negative")
+            if (o.has("model")) {
+                val m = o.optString("model")
+                // the size sliders' saved size would win over the preset's ratio (curSize): cleared, so the ratio's own size is taken
+                e.putString("model", m).putInt("steps", o.optInt("steps", 8)).putString("ratio_name", o.optString("ratio", "2:3")).putInt("count", o.optInt("count", 1))
+                    .remove("size_w").remove("size_h").remove("lock_r")
+                o.optJSONArray("loras")?.let { arr2 -> setLoraList(m, (0 until arr2.length()).map { i2 -> arr2.getJSONObject(i2).let { j2 -> j2.getString("name") to j2.optInt("pct", 100) } }) }
+                    ?: o.optString("lora").takeIf { it.isNotEmpty() }?.let { setLoraList(m, listOf(it to o.optInt("lora_pct", 100))) }
+                if (Advanced.on && o.has("finetune")) Advanced.setCustom(m, o.optString("finetune"))
+                if (Advanced.on) o.optJSONObject("sampling")?.let { t ->
+                    Advanced.sampler = t.optString("sampler", Advanced.sampler); Advanced.scheduler = t.optString("scheduler", Advanced.scheduler)
+                    Advanced.cfg = t.optDouble("cfg", Advanced.cfg.toDouble()).toFloat(); Advanced.shift = t.optDouble("shift", Advanced.shift.toDouble()).toFloat() }
+            }
+            if (refFile != null && refFile.isFile) {
+                runCatching { refFile.copyTo(imgStart(), overwrite = true) }
+            }
+            e.apply(); Logs.add("preset applied"); route()
+        }.apply { setOnLongClickListener {
+            AlertDialog.Builder(this@presets).setTitle(tr(R.string.delete_from_this_phone, n)).setPositiveButton(tr(R.string.delete)) { _, _ ->
+                if (refFile != null && refFile.isFile) refFile.delete()
+                arr.remove(i); prefs.edit().putString(key, arr.toString()).apply(); dlg?.dismiss(); presets(promptEt) }.setNegativeButton(tr(R.string.cancel), null).show(); true } }
+        row.addView(btn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        box.put(row)
+    }
     if (names.isEmpty()) box.put(note(tr(R.string.none_saved_yet)))
     box.put(button(tr(R.string.read_from_a_picture)) { dlg?.dismiss(); pickPictureSettings() })
     box.put(primary(tr(R.string.save_the_current_one)) {
@@ -501,13 +523,17 @@ internal fun MainActivity.presets(promptEt: EditText) {
         AlertDialog.Builder(this).setView(column(nameEt)).setPositiveButton("OK") { _, _ ->
             val n = nameEt.text.toString().trim().ifEmpty { "${names.size + 1}" }
             val m = prefs.getString("model", "anima")!!
-            val o = org.json.JSONObject().put("name", n)
+            val pid = "p_${System.currentTimeMillis()}"
+            val o = org.json.JSONObject().put("id", pid).put("name", n)
             o.put("prompt", promptEt.text.toString()).put("negative", if (Advanced.on) Advanced.negative else "")
             o.put("model", m).put("steps", prefs.getInt("steps", 8)).put("ratio", prefs.getString("ratio_name", "2:3")).put("count", prefs.getInt("count", 1))
             o.put("loras", org.json.JSONArray().also { arr2 -> loraList(m).forEach { (n2, p2) -> arr2.put(org.json.JSONObject().put("name", n2).put("pct", p2)) } })
             if (Advanced.on) o.put("finetune", Advanced.custom(m))
-            if (Advanced.on && m == "anima") o.put("sampling", org.json.JSONObject()
+            if (Advanced.on) o.put("sampling", org.json.JSONObject()
                 .put("sampler", Advanced.sampler).put("scheduler", Advanced.scheduler).put("cfg", Advanced.cfg.toDouble()).put("shift", Advanced.shift.toDouble()))
+            imgRefs().firstOrNull()?.takeIf { it.isFile }?.let { rf ->
+                runCatching { rf.copyTo(java.io.File(refDir, "$pid.png"), overwrite = true) }
+            }
             arr.put(o); prefs.edit().putString(key, arr.toString()).apply(); Logs.add("preset saved"); dlg?.dismiss(); presets(promptEt)
         }.setNegativeButton(tr(R.string.cancel), null).show()
     })
@@ -533,7 +559,16 @@ internal fun MainActivity.extendedPanel(rebuild: () -> Unit): LinearLayout {
     Advanced.kind = Advanced.kindOf(loraModel)
     val samplers = Advanced.samplers()
     // as lists that open from one row each: chips filled the screen once there were more than a few
-    val samplerRow = dropdown(tr(R.string.adv_sampler), samplers.map { samplerLabel(it) }, samplers.indexOf(Advanced.sampler), samplers.map { Advanced.samplerHint(it) }) { Advanced.sampler = samplers[it] }.first
+    val samplerRow = dropdown(tr(R.string.adv_sampler), samplers.map { samplerLabel(it) }, samplers.indexOf(Advanced.sampler), samplers.map { Advanced.samplerHint(it) }) { idx ->
+        val s = samplers[idx]
+        Advanced.sampler = s
+        if (s == "turbo4" || s == "turbo8") {
+            val st = if (s == "turbo4") 4 else 8
+            prefs.edit().putInt("steps", st).apply()
+            Toast.makeText(this, "已切换为 $s，步数自动设为 $st", Toast.LENGTH_SHORT).show()
+            route()
+        }
+    }.first
     val scheds = Advanced.schedulers(); var shiftOn: (() -> Unit)? = null
     val schedRow = dropdown(tr(R.string.adv_scheduler), scheds.map { Advanced.schedLabel(it) }, scheds.indexOf(Advanced.scheduler)) { Advanced.scheduler = scheds[it]; shiftOn?.invoke() }.first
     // a slider with a label that shows its value: v = from + step * position

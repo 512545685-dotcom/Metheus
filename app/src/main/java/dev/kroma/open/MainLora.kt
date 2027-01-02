@@ -174,7 +174,7 @@ internal fun MainActivity.mossStepLoraAuto(model: String, d: File) {
         Logs.add("accel lora mounted: steps=$cs (${d.name})")
         runOnUiThread {
             syncStepsUi(cs)
-            Toast.makeText(this, "加速 LoRA 已自动设为 ${cs} 步", Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(this, "加速 LoRA 已自动设为 ${cs} 步", android.widget.Toast.LENGTH_SHORT).show()
             extRefill?.invoke()
             route()
         }

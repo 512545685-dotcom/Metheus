@@ -168,6 +168,18 @@ internal fun MainActivity.isStepLora(model: String, name: String): Boolean {
 /** 第 12 项：MOSS 挂载加速 LoRA（3step / 4step / 8step）时，采样器/调度器自动切到 euler/normal。
  *  只在挂载的那一下做，不干扰之后用户自己改。 */
 internal fun MainActivity.mossStepLoraAuto(model: String, d: File) {
+    val cs = loraInfo(d).optInt("accel_steps", 0)
+    if (cs > 0) {
+        if (model == "moss") setMossEulerNormal()
+        Logs.add("accel lora mounted: steps=$cs (${d.name})")
+        runOnUiThread {
+            syncStepsUi(cs)
+            Toast.makeText(this, "加速 LoRA 已自动设为 ${cs} 步", Toast.LENGTH_SHORT).show()
+            extRefill?.invoke()
+            route()
+        }
+        return
+    }
     if (model != "moss") return
     if (!isStepLora(model, d.name)) return
     setMossEulerNormal()

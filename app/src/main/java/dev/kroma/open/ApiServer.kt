@@ -169,6 +169,17 @@ object ApiServer {
                     Logs.add("api: /generate received")
                     generate(ctx, out, body)
                 }
+                method == "POST" && (path == "/stop" || path == "/cancel") -> {
+                    val act = MainActivity.instance
+                    if (act != null) {
+                        act.stopRequested = true
+                        runCatching { Engine.abort(true) }
+                        Logs.add("api: $path -> stopRequested=true")
+                        sendJson(out, "{\"ok\":true,\"stopped\":true}")
+                    } else {
+                        sendJson(out, "{\"ok\":false,\"error\":\"app not running\"}")
+                    }
+                }
                 method == "POST" && path == "/prompt" -> comfyPrompt(ctx, out, body)
                 method == "GET" && path == "/history" -> sendJson(out, comfyHistoryAll())
                 method == "GET" && path.startsWith("/history/") -> sendJson(out, comfyHistoryOne(path.removePrefix("/history/")))

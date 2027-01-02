@@ -147,8 +147,8 @@ object Advanced {
     fun tuning(): Tuning {
         val c = runCfg?.takeIf { it.isFinite() && it > 0f }?.toDouble()
         val n = runNegative
-        return if (!on) defaults().let { Tuning(runSampler?.takeIf { v -> v in samplers() } ?: it.sampler, runScheduler?.takeIf { v -> v in schedulers() } ?: it.scheduler, it.shift.toDouble(), c ?: it.cfg.toDouble(), n ?: "") }
-        else Tuning(runSampler?.takeIf { v -> v in samplers() } ?: sampler, runScheduler?.takeIf { v -> v in schedulers() } ?: scheduler, shift.toDouble(), c ?: cfg.toDouble(), n ?: negative)
+        return if (!on) defaults().let { Tuning(runSampler?.takeIf { v -> v in samplers() || (kind == "moss" && (v == "turbo4" || v == "turbo8")) } ?: it.sampler, runScheduler?.takeIf { v -> v in schedulers() } ?: it.scheduler, it.shift.toDouble(), c ?: it.cfg.toDouble(), n ?: "") }
+        else Tuning(runSampler?.takeIf { v -> v in samplers() || (kind == "moss" && (v == "turbo4" || v == "turbo8")) } ?: sampler, runScheduler?.takeIf { v -> v in schedulers() } ?: scheduler, shift.toDouble(), c ?: cfg.toDouble(), n ?: negative)
     }
 
     /**

@@ -1098,7 +1098,8 @@ open class MainActivity : Activity() {
         val countRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             addView(countLabel)
             addView(countEt, LinearLayout.LayoutParams(px(70), ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = px(8) })
-            // 旧预设按钮已移至顶部提示词卡片 }
+            // 旧预设按钮已移至顶部提示词卡片
+        }
         // a Kroma picture's settings back on the screen (also at the foot of the presets)
         // a few seeds' compositions first, the one liked then drawn whole (Scout); in extended mode, not for SDXL (no live preview)
         var wantScout = false

@@ -483,7 +483,17 @@ internal fun MainActivity.presets(promptEt: EditText) {
         if (refFile != null && refFile.isFile) {
             val thumb = android.widget.ImageView(this).apply {
                 scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
-                setImageBitmap(android.graphics.BitmapFactory.decodeFile(refFile.absolutePath))
+                val bmp = android.graphics.BitmapFactory.decodeFile(refFile.absolutePath)
+                setImageBitmap(bmp)
+                setOnClickListener {
+                    val iv = android.widget.ImageView(this@presets).apply {
+                        adjustViewBounds = true
+                        scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                        setImageBitmap(bmp)
+                    }
+                    AlertDialog.Builder(this@presets).setTitle(n).setView(iv)
+                        .setPositiveButton("OK", null).show()
+                }
             }
             row.addView(thumb, LinearLayout.LayoutParams(px(44), px(44)).apply { marginEnd = px(8) })
         }

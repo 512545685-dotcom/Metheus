@@ -1098,8 +1098,7 @@ open class MainActivity : Activity() {
         val countRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             addView(countLabel)
             addView(countEt, LinearLayout.LayoutParams(px(70), ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = px(8) })
-            addView(button(tr(R.string.presets)) { if (!running) presets(promptEt) },
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = px(10) }) }
+            // 旧预设按钮已移至顶部提示词卡片 }
         // a Kroma picture's settings back on the screen (also at the foot of the presets)
         // a few seeds' compositions first, the one liked then drawn whole (Scout); in extended mode, not for SDXL (no live preview)
         var wantScout = false
@@ -1492,7 +1491,7 @@ open class MainActivity : Activity() {
             noModelPanel,
             // the prompt box with its length counter in the bottom-left corner
             *(if (nodeScreen) arrayOf(graphCard(installed.first { it.id == modelId }.id, promptEt.text.toString()), slimGo()) else arrayOf(
-            card(*listOfNotNull(modelRow, imgStartBtn.takeIf { modelId == "mage" }, startThumbs.takeIf { modelId == "mage" }, songTitleBox, promptTplRow(promptEt), android.widget.FrameLayout(this).apply {
+            card(*listOfNotNull(modelRow, imgStartBtn.takeIf { modelId == "mage" }, startThumbs.takeIf { modelId == "mage" }, songTitleBox, promptTplRow(promptEt), button(tr(R.string.presets)) { if (!running) presets(promptEt) }, android.widget.FrameLayout(this).apply {
                 addView(field(promptEt).apply { setPadding(paddingLeft, paddingTop, paddingRight, px(34)) })
                 addView(lenTv, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.BOTTOM).apply { leftMargin = px(14); bottomMargin = px(10) })
             }, lyricsBox, translationCard(), negBox).toTypedArray()),
